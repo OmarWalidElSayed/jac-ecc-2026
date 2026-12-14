@@ -1,0 +1,3205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>JAC-ECC 2026 — Nutrient Dosing for IoT Hydroponics Using Time-Series Forecasting and Multi-Tier Protection</title>
+<style>
+  /* =========================================================================
+     1. DESIGN TOKENS — CONTROL-ROOM DARK MODE (100% OFFLINE, ZERO CDNs)
+     ========================================================================= */
+  :root {
+    --outer-bg: #060b14;
+    --stage-bg: #0b1220;
+    --panel-bg: #0f172a;
+    --card-bg: #131e33;
+    --card-bg-hi: #182640;
+    --border: #1e293b;
+    --border-hi: #334155;
+    --text: #f8fafc;
+    --text-muted: #94a3b8;
+    --text-dim: #64748b;
+    --emerald: #10b981;
+    --emerald-bg: rgba(16, 185, 129, 0.14);
+    --cyan: #38bdf8;
+    --cyan-bg: rgba(56, 189, 248, 0.14);
+    --amber: #f59e0b;
+    --amber-bg: rgba(245, 158, 11, 0.15);
+    --red: #ef4444;
+    --red-bg: rgba(239, 68, 68, 0.16);
+    --purple: #a78bfa;
+    --purple-bg: rgba(167, 139, 250, 0.15);
+    --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    --r: 12px;
+    --r-sm: 8px;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--outer-bg);
+    color: var(--text);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+
+  /* =========================================================================
+     2. FIXED 1280×720 VIRTUAL STAGE & EDGE-TO-EDGE AUTO-SCALER
+     ========================================================================= */
+  #viewport {
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    background: radial-gradient(circle at 50% 35%, #0e1a30 0%, var(--outer-bg) 80%);
+  }
+
+  #stage {
+    position: relative;
+    width: 1280px;
+    height: 720px;
+    flex-shrink: 0;
+    background: radial-gradient(circle at 15% 10%, #132340 0%, var(--stage-bg) 52%, #080e1a 100%);
+    border: 1px solid rgba(56, 189, 248, 0.18);
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.78);
+    overflow: hidden;
+    transform-origin: center center;
+  }
+
+  #stage::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(148, 163, 184, 0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(148, 163, 184, 0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* =========================================================================
+     3. 3-BAND LAYOUT: TOP BAR (42px) + SLIDE (640px) + BOTTOM BAR (38px)
+     ========================================================================= */
+  .top-bar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 42px;
+    padding: 0 36px;
+    background: rgba(8, 13, 24, 0.96);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    z-index: 40;
+    transition: transform 0.22s ease, opacity 0.22s ease;
+  }
+
+  .top-bar-left,
+  .top-bar-right {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .top-brand {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    padding-right: 8px;
+    border-right: 1px solid var(--border-hi);
+  }
+
+  .hud-pill {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 800;
+    color: var(--emerald);
+    background: var(--emerald-bg);
+    padding: 3px 10px;
+    border-radius: 999px;
+  }
+
+  .hud-pill.backup {
+    color: var(--amber);
+    background: var(--amber-bg);
+  }
+
+  .hud-timer {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--cyan);
+    background: var(--cyan-bg);
+    border: none;
+    padding: 3px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+
+  .hud-timer.warn {
+    color: var(--amber);
+    background: var(--amber-bg);
+  }
+
+  .hud-timer.over {
+    color: var(--red);
+    background: var(--red-bg);
+  }
+
+  .hud-btn {
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--text-muted);
+    font-family: var(--sans);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 4px 9px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .hud-btn:hover {
+    color: var(--text);
+    background: rgba(148, 163, 184, 0.14);
+    border-color: var(--border-hi);
+  }
+
+  .hud-btn.accent {
+    color: var(--cyan);
+  }
+
+  .slide {
+    position: absolute;
+    top: 42px;
+    left: 0;
+    width: 1280px;
+    height: 640px;
+    display: flex;
+    flex-direction: column;
+    opacity: 0;
+    transform: translateY(8px);
+    pointer-events: none;
+    transition: opacity 0.24s ease, transform 0.24s ease, top 0.22s ease, height 0.22s ease;
+    z-index: 1;
+  }
+
+  .slide.active {
+    opacity: 1;
+    transform: translateY(0);
+    pointer-events: auto;
+    z-index: 5;
+  }
+
+  .slide-header {
+    height: 54px;
+    flex-shrink: 0;
+    padding: 0 40px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(11, 18, 32, 0.78);
+  }
+
+  .hdr-badge {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    font-weight: 800;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    padding: 4px 10px;
+    border-radius: 6px;
+    background: var(--emerald-bg);
+    color: var(--emerald);
+    border: 1px solid rgba(16, 185, 129, 0.38);
+    white-space: nowrap;
+  }
+
+  .hdr-badge.cyan {
+    background: var(--cyan-bg);
+    color: var(--cyan);
+    border-color: rgba(56, 189, 248, 0.38);
+  }
+
+  .hdr-badge.amber {
+    background: var(--amber-bg);
+    color: var(--amber);
+    border-color: rgba(245, 158, 11, 0.42);
+  }
+
+  .hdr-badge.red {
+    background: var(--red-bg);
+    color: #fca5a5;
+    border-color: rgba(239, 68, 68, 0.42);
+  }
+
+  .slide-title {
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .stage-body {
+    flex: 1;
+    min-height: 0;
+    padding: 18px 40px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 15px;
+    overflow: hidden;
+  }
+
+  .bottom-bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 38px;
+    padding: 0 36px;
+    background: rgba(8, 13, 24, 0.96);
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    z-index: 40;
+    transition: transform 0.22s ease, opacity 0.22s ease;
+  }
+
+  .nav-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .nav-btn {
+    background: var(--card-bg);
+    border: 1px solid var(--border-hi);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 700;
+    padding: 3px 11px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+
+  .nav-btn:hover {
+    border-color: var(--cyan);
+    color: var(--cyan);
+  }
+
+  .slide-dots {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .s-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--border-hi);
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+
+  .s-dot.active {
+    width: 20px;
+    background: var(--emerald);
+  }
+
+  .s-dot:hover {
+    background: var(--cyan);
+  }
+
+  .pacing-wrap {
+    position: relative;
+    flex: 1;
+    max-width: 440px;
+    height: 6px;
+    background: #172540;
+    border-radius: 999px;
+  }
+
+  .pacing-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: var(--emerald);
+    transition: width 0.4s linear, background-color 0.3s ease;
+  }
+
+  .pacing-fill.warn {
+    background: var(--amber);
+  }
+
+  .pacing-fill.over {
+    background: var(--red);
+  }
+
+  .pacing-mark {
+    position: absolute;
+    top: -3px;
+    width: 2px;
+    height: 12px;
+    background: rgba(248, 250, 252, 0.65);
+  }
+
+  .plant-status {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--emerald);
+    background: var(--emerald-bg);
+    border: 1px solid rgba(16, 185, 129, 0.38);
+    padding: 3px 11px;
+    border-radius: 999px;
+    white-space: nowrap;
+    transition: all 0.25s ease;
+  }
+
+  .plant-status.danger {
+    color: #fecaca;
+    background: var(--red-bg);
+    border-color: rgba(239, 68, 68, 0.55);
+  }
+
+  /* =========================================================================
+     4. FOCUS MODE (IFRAME FULLSCREEN FALLBACK) & TOAST
+     ========================================================================= */
+  body.focus-mode .top-bar {
+    transform: translateY(-42px);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  body.focus-mode .bottom-bar {
+    transform: translateY(38px);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  body.focus-mode.reveal-top .top-bar {
+    transform: translateY(0);
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  body.focus-mode.reveal-bottom .bottom-bar {
+    transform: translateY(0);
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  body.focus-mode .slide {
+    top: 0;
+    height: 720px;
+  }
+
+  body.focus-mode #stage {
+    border: none;
+  }
+
+  #focusExitBtn {
+    position: absolute;
+    top: 10px;
+    right: 16px;
+    z-index: 55;
+    display: none;
+    background: rgba(15, 23, 42, 0.9);
+    border: 1px solid var(--cyan);
+    color: var(--cyan);
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 800;
+    padding: 5px 12px;
+    border-radius: 999px;
+    cursor: pointer;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
+  }
+
+  body.focus-mode #focusExitBtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  body.focus-mode.reveal-top #focusExitBtn {
+    display: none;
+  }
+
+  #toastMsg {
+    position: absolute;
+    left: 50%;
+    bottom: 48px;
+    transform: translateX(-50%);
+    z-index: 90;
+    display: none;
+    background: rgba(15, 23, 42, 0.96);
+    border: 1px solid var(--cyan);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 9px 18px;
+    border-radius: 999px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.7);
+    white-space: nowrap;
+    max-width: 92%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  #toastMsg.show {
+    display: block;
+  }
+
+  /* =========================================================================
+     5. CARDS, GRIDS & TYPOGRAPHY (TIGHT STACKING, ZERO HOLLOW VOIDS)
+     ========================================================================= */
+  .grid-2-eq {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+    align-items: stretch;
+  }
+
+  .grid-46-54 {
+    display: grid;
+    grid-template-columns: 46fr 54fr;
+    gap: 20px;
+    align-items: stretch;
+  }
+
+  .grid-54-46 {
+    display: grid;
+    grid-template-columns: 54fr 46fr;
+    gap: 20px;
+    align-items: stretch;
+  }
+
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 18px;
+    align-items: stretch;
+  }
+
+  .col-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 0;
+  }
+
+  .card {
+    background: linear-gradient(180deg, var(--card-bg-hi), var(--card-bg));
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    padding: 20px 22px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 11px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+    min-height: 0;
+  }
+
+  .card.compact {
+    padding: 13px 16px;
+    gap: 8px;
+  }
+
+  .card.t-emerald { border-top: 3px solid var(--emerald); }
+  .card.t-cyan { border-top: 3px solid var(--cyan); }
+  .card.t-amber { border-top: 3px solid var(--amber); }
+  .card.t-red { border-top: 3px solid var(--red); }
+  .card.t-purple { border-top: 3px solid var(--purple); }
+  .card.b-emerald { border-color: rgba(16, 185, 129, 0.45); }
+  .card.b-cyan { border-color: rgba(56, 189, 248, 0.45); }
+  .card.b-amber { border-color: rgba(245, 158, 11, 0.45); }
+
+  .divider {
+    height: 1px;
+    background: rgba(148, 163, 184, 0.16);
+    flex-shrink: 0;
+  }
+
+  .h3 {
+    font-size: 19px;
+    font-weight: 800;
+    color: var(--text);
+    line-height: 1.25;
+  }
+
+  .h4 {
+    font-size: 16.5px;
+    font-weight: 700;
+    color: var(--text);
+    line-height: 1.25;
+  }
+
+  .p {
+    font-size: 15.5px;
+    line-height: 1.48;
+    color: var(--text-muted);
+  }
+
+  .p strong {
+    color: var(--text);
+  }
+
+  .p-sm {
+    font-size: 14.5px;
+    line-height: 1.45;
+    color: var(--text-muted);
+  }
+
+  .p-sm strong {
+    color: var(--text);
+  }
+
+  .mono {
+    font-family: var(--mono);
+  }
+
+  .kpi {
+    font-family: var(--mono);
+    font-size: 34px;
+    font-weight: 900;
+    line-height: 1.05;
+    letter-spacing: -0.02em;
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 800;
+    padding: 3px 10px;
+    border-radius: 999px;
+    align-self: flex-start;
+    white-space: nowrap;
+  }
+
+  .badge.emerald { background: var(--emerald-bg); color: var(--emerald); border: 1px solid rgba(16, 185, 129, 0.4); }
+  .badge.cyan { background: var(--cyan-bg); color: var(--cyan); border: 1px solid rgba(56, 189, 248, 0.4); }
+  .badge.amber { background: var(--amber-bg); color: var(--amber); border: 1px solid rgba(245, 158, 11, 0.42); }
+  .badge.red { background: var(--red-bg); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); }
+  .badge.purple { background: var(--purple-bg); color: #ddd6fe; border: 1px solid rgba(167, 139, 250, 0.42); }
+
+  .btn {
+    background: #1b2b4a;
+    color: var(--text);
+    border: 1px solid var(--border-hi);
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.15s ease;
+  }
+
+  .btn:hover { background: #23375e; border-color: var(--cyan); }
+  .btn.active { background: var(--cyan-bg); border-color: var(--cyan); color: var(--cyan); }
+  .btn.primary { background: var(--emerald); color: #052e16; border-color: var(--emerald); }
+  .btn.primary:hover { background: #34d399; }
+  .btn.danger { background: var(--red-bg); border-color: rgba(239, 68, 68, 0.55); color: #fecaca; }
+  .btn.danger:hover { background: rgba(239, 68, 68, 0.28); }
+  .btn.amber { background: var(--amber-bg); border-color: rgba(245, 158, 11, 0.55); color: #fde68a; }
+  .btn.sm { padding: 5px 11px; font-size: 12.5px; }
+
+  ul.bullets {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+
+  ul.bullets li {
+    position: relative;
+    padding-left: 17px;
+    font-size: 14.5px;
+    line-height: 1.44;
+    color: var(--text-muted);
+  }
+
+  ul.bullets li::before {
+    content: "▸";
+    position: absolute;
+    left: 0;
+    color: var(--emerald);
+    font-weight: 900;
+  }
+
+  ul.bullets.amber li::before { color: var(--amber); }
+  ul.bullets.cyan li::before { color: var(--cyan); }
+  ul.bullets li strong { color: var(--text); }
+
+  table.tbl {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+  }
+
+  table.tbl th,
+  table.tbl td {
+    padding: 8px 9px;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+  }
+
+  table.tbl th {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-muted);
+    text-transform: uppercase;
+  }
+
+  table.tbl tr.hl-green { background: rgba(16, 185, 129, 0.15); }
+  table.tbl tr.hl-red { background: rgba(239, 68, 68, 0.15); }
+
+  .strip {
+    flex-shrink: 0;
+    background: rgba(16, 185, 129, 0.11);
+    border: 1px solid rgba(16, 185, 129, 0.38);
+    border-radius: 10px;
+    padding: 11px 18px;
+    font-size: 14.5px;
+    color: #d1fae5;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+  }
+
+  .strip.amber { background: rgba(245, 158, 11, 0.12); border-color: rgba(245, 158, 11, 0.42); color: #fef3c7; }
+  .strip.cyan { background: rgba(56, 189, 248, 0.11); border-color: rgba(56, 189, 248, 0.4); color: #e0f2fe; }
+
+  /* =========================================================================
+     6. UNIFIED 6-SLOT MEDIA PLACEHOLDER & LOCAL ASSET LOADER
+     ========================================================================= */
+  .media-slot {
+    position: relative;
+    width: 100%;
+    background: #09101d;
+    border: 2px dashed var(--border-hi);
+    border-radius: 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    transition: border-color 0.2s ease, background 0.2s ease;
+  }
+
+  .media-slot.dragover {
+    border-color: var(--emerald);
+    background: rgba(16, 185, 129, 0.1);
+  }
+
+  .media-slot.loaded {
+    border-style: solid;
+    border-color: rgba(56, 189, 248, 0.42);
+    background: #060b14;
+  }
+
+  .media-empty {
+    padding: 16px 20px;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .media-icon { font-size: 30px; line-height: 1; }
+  .media-title { font-size: 15px; font-weight: 800; color: var(--text); }
+  .media-hint { font-family: var(--mono); font-size: 11.5px; color: var(--cyan); }
+  .media-tip { font-size: 12.5px; color: var(--text-muted); max-width: 390px; line-height: 1.38; }
+
+  .media-render {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: none;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .media-slot.loaded .media-empty { display: none; }
+  .media-slot.loaded .media-render { display: flex; }
+
+  .media-render img,
+  .media-render video {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+  }
+
+  .media-slot.cover-mode .media-render img,
+  .media-slot.cover-mode .media-render video {
+    object-fit: cover;
+  }
+
+  .media-controls {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: flex;
+    gap: 6px;
+    opacity: 0;
+    transition: opacity 0.18s ease;
+    z-index: 12;
+  }
+
+  .media-slot:hover .media-controls { opacity: 1; }
+
+  .mc-btn {
+    background: rgba(11, 18, 32, 0.9);
+    border: 1px solid var(--border-hi);
+    color: var(--text);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 4px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+
+  .mc-btn:hover { border-color: var(--cyan); color: var(--cyan); }
+  .mc-btn.del:hover { border-color: var(--red); color: #fca5a5; }
+
+  .callout-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    display: none;
+    z-index: 8;
+  }
+
+  .callout-overlay.visible { display: block; }
+
+  .pin {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    transform: translate(-50%, -50%);
+  }
+
+  .pin-dot {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: var(--emerald);
+    border: 2px solid #fff;
+    box-shadow: 0 0 10px var(--emerald);
+  }
+
+  .pin-lbl {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 800;
+    color: #fff;
+    background: rgba(11, 18, 32, 0.92);
+    border: 1px solid var(--emerald);
+    padding: 2px 7px;
+    border-radius: 5px;
+    white-space: nowrap;
+  }
+
+  .video-bar {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    background: rgba(11, 18, 32, 0.92);
+    border: 1px solid var(--border-hi);
+    border-radius: 8px;
+    padding: 5px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    z-index: 12;
+  }
+
+  /* =========================================================================
+     7. SLIDE-SPECIFIC WIDGETS
+     ========================================================================= */
+  .hero-title {
+    font-size: 42px;
+    font-weight: 900;
+    line-height: 1.13;
+    letter-spacing: -0.025em;
+    background: linear-gradient(95deg, #ffffff 0%, #cbd5e1 60%, #34d399 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    max-width: 1100px;
+  }
+
+  .authors-grid {
+    display: grid;
+    grid-template-columns: repeat(3, max-content);
+    gap: 8px 36px;
+    font-size: 17px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .hook-callout {
+    background: linear-gradient(90deg, rgba(245, 158, 11, 0.15), rgba(16, 185, 129, 0.12));
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    border-left: 5px solid var(--amber);
+    border-radius: 12px;
+    padding: 18px 24px;
+    font-size: 19px;
+    font-weight: 700;
+    color: #fef3c7;
+    line-height: 1.42;
+  }
+
+  .arch-node { cursor: pointer; transition: filter 0.18s ease; }
+  .arch-node:hover rect, .arch-node.selected rect { stroke-width: 2.8; filter: drop-shadow(0 0 10px rgba(56, 189, 248, 0.55)); }
+  .arch-node.active-glow rect { stroke: #10b981; stroke-width: 2.8; filter: drop-shadow(0 0 12px rgba(16, 185, 129, 0.65)); }
+  .arch-node.blocked-glow rect { stroke: #ef4444; stroke-width: 2.8; filter: drop-shadow(0 0 12px rgba(239, 68, 68, 0.7)); }
+
+  .flow-line { fill: none; stroke: #334155; stroke-width: 2.4; transition: stroke 0.25s ease; }
+  .flow-line.anim-cyan { stroke: #38bdf8; stroke-dasharray: 8 6; animation: dashMove 1.1s linear infinite; }
+  .flow-line.anim-emerald { stroke: #10b981; stroke-dasharray: 8 6; animation: dashMove 0.9s linear infinite; }
+  .flow-line.anim-amber { stroke: #f59e0b; stroke-dasharray: 8 6; animation: dashMove 0.9s linear infinite; }
+  .flow-line.anim-purple { stroke: #a78bfa; stroke-dasharray: 8 6; animation: dashMove 0.9s linear infinite; }
+  .flow-line.blocked { stroke: #ef4444; stroke-dasharray: 4 4; opacity: 0.75; }
+  @keyframes dashMove { to { stroke-dashoffset: -28; } }
+
+  .tab-bar { display: flex; gap: 7px; }
+  .tab-btn {
+    flex: 1;
+    background: #0f172a;
+    border: 1px solid var(--border-hi);
+    color: var(--text-muted);
+    font-size: 12.5px;
+    font-weight: 700;
+    padding: 7px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  .tab-btn.active { background: var(--cyan-bg); border-color: var(--cyan); color: var(--cyan); }
+  .tab-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-dim); }
+  .tab-dot.ok { background: var(--emerald); box-shadow: 0 0 6px var(--emerald); }
+
+  .gauntlet { display: flex; flex-direction: column; gap: 10px; }
+  .tier-row {
+    display: grid;
+    grid-template-columns: 62px 185px 1fr 145px;
+    align-items: center;
+    gap: 14px;
+    background: linear-gradient(90deg, var(--card-bg-hi), var(--card-bg));
+    border: 1px solid var(--border);
+    border-left: 5px solid var(--emerald);
+    border-radius: 10px;
+    padding: 12px 16px;
+    cursor: pointer;
+    transition: all 0.16s ease;
+  }
+  .tier-row:hover, .tier-row.selected { border-color: var(--cyan); transform: translateX(4px); }
+  .tier-row.t2 { border-left-color: var(--cyan); }
+  .tier-row.t3 { border-left-color: var(--amber); }
+  .tier-row.t4 { border-left-color: var(--red); }
+  .tier-row.t5 { border-left-color: var(--purple); }
+  .tier-tag { font-family: var(--mono); font-size: 21px; font-weight: 900; }
+
+  .leak-box { position: relative; overflow: hidden; }
+  .leak-stamp {
+    position: absolute;
+    top: 48%;
+    left: 50%;
+    transform: translate(-50%, -50%) rotate(-12deg) scale(2.2);
+    border: 5px solid var(--red);
+    color: var(--red);
+    background: rgba(11, 18, 32, 0.94);
+    font-family: var(--mono);
+    font-size: 32px;
+    font-weight: 900;
+    padding: 6px 20px;
+    border-radius: 10px;
+    letter-spacing: 2px;
+    opacity: 0;
+    pointer-events: none;
+    transition: all 0.34s cubic-bezier(0.18, 0.89, 0.32, 1.28);
+    box-shadow: 0 0 30px rgba(239, 68, 68, 0.55);
+    z-index: 6;
+  }
+  .leak-wrap.revealed .leak-stamp { opacity: 1; transform: translate(-50%, -50%) rotate(-12deg) scale(1); }
+  .chrono-box { opacity: 0.1; transform: translateY(10px); transition: all 0.4s ease; }
+  .leak-wrap.revealed .chrono-box { opacity: 1; transform: translateY(0); }
+
+  .sim-bar { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+  .sim-pill {
+    background: #0b1220;
+    border: 1.5px solid var(--border);
+    border-radius: 9px;
+    padding: 10px 6px;
+    text-align: center;
+    transition: all 0.2s ease;
+  }
+  .sim-pill .sp-t { font-family: var(--mono); font-size: 12.5px; font-weight: 800; color: var(--text-dim); }
+  .sim-pill .sp-n { font-size: 12.5px; font-weight: 700; margin-top: 2px; }
+  .sim-pill.pass { border-color: var(--cyan); background: var(--cyan-bg); }
+  .sim-pill.stop { border-color: var(--emerald); background: rgba(16, 185, 129, 0.24); box-shadow: 0 0 12px rgba(16, 185, 129, 0.45); }
+  .sim-pill.alert { border-color: var(--amber); background: rgba(245, 158, 11, 0.24); }
+
+  .bench-row {
+    display: grid;
+    grid-template-columns: 170px 1fr 132px;
+    align-items: center;
+    gap: 12px;
+    padding: 4px 0;
+    transition: opacity 0.3s ease;
+  }
+  .bench-row.dim { opacity: 0.08; }
+  .bar-bg { height: 19px; background: #0b1220; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 6px; transition: width 0.5s cubic-bezier(0.22, 1, 0.36, 1); }
+
+  /* =========================================================================
+     8. MODALS & DRAWERS (STRICTLY display: none BY DEFAULT)
+     ========================================================================= */
+  .modal-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 70;
+    background: rgba(6, 11, 20, 0.95);
+    padding: 24px 36px;
+    display: none;
+    flex-direction: column;
+    gap: 14px;
+    overflow-y: auto;
+  }
+  .modal-backdrop.open { display: flex; }
+
+  .mm-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .mm-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border-hi);
+    border-radius: 10px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .mm-card.loaded { border-color: var(--emerald); }
+
+  .ov-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .ov-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 12px;
+    cursor: pointer;
+  }
+  .ov-card:hover, .ov-card.current { border-color: var(--emerald); background: var(--card-bg-hi); }
+  .ov-card.backup { border-color: rgba(245, 158, 11, 0.45); }
+
+  .backup-drawer {
+    position: absolute;
+    top: 48px;
+    right: 36px;
+    z-index: 65;
+    width: 340px;
+    background: rgba(15, 23, 42, 0.98);
+    border: 1px solid var(--amber);
+    border-radius: 12px;
+    padding: 14px;
+    display: none;
+    flex-direction: column;
+    gap: 8px;
+    box-shadow: 0 16px 42px rgba(0, 0, 0, 0.72);
+  }
+  .backup-drawer.open { display: flex; }
+
+  .notes-drawer {
+    position: absolute;
+    left: 36px;
+    right: 36px;
+    bottom: 44px;
+    z-index: 60;
+    background: rgba(8, 13, 24, 0.96);
+    border: 1px solid var(--cyan);
+    border-radius: 10px;
+    padding: 12px 18px;
+    display: none;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.68);
+  }
+  .notes-drawer.open { display: block; }
+
+  .ui-drawer {
+    position: absolute;
+    top: 66px;
+    right: 36px;
+    width: 450px;
+    background: rgba(15, 23, 42, 0.98);
+    border: 1px solid var(--cyan);
+    border-radius: 12px;
+    padding: 16px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.78);
+    z-index: 25;
+    display: none;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .ui-drawer.open { display: flex; }
+
+  /* =========================================================================
+     9. PRINT-TO-PDF (@media print) — CLEAN 16:9 LANDSCAPE (14 MAIN SLIDES)
+     ========================================================================= */
+  @page {
+    size: 13.333in 7.5in landscape;
+    margin: 0;
+  }
+
+  @media print {
+    html, body {
+      width: auto !important;
+      height: auto !important;
+      overflow: visible !important;
+      background: #0b1220 !important;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+
+    #viewport {
+      display: block !important;
+      width: auto !important;
+      height: auto !important;
+      background: #0b1220 !important;
+    }
+
+    #stage {
+      width: 1280px !important;
+      height: auto !important;
+      transform: none !important;
+      border: none !important;
+      box-shadow: none !important;
+      overflow: visible !important;
+    }
+
+    .top-bar,
+    .bottom-bar,
+    .notes-drawer,
+    .backup-drawer,
+    .modal-backdrop,
+    .ui-drawer,
+    #toastMsg,
+    #focusExitBtn,
+    .no-print {
+      display: none !important;
+    }
+
+    .slide[data-backup="true"] {
+      display: none !important;
+    }
+
+    .slide {
+      position: relative !important;
+      top: 0 !important;
+      opacity: 1 !important;
+      transform: none !important;
+      pointer-events: auto !important;
+      width: 1280px !important;
+      height: 720px !important;
+      page-break-after: always;
+      break-after: page;
+      background: #0b1220 !important;
+    }
+
+    .leak-wrap .leak-stamp {
+      opacity: 1 !important;
+      transform: translate(-50%, -50%) rotate(-12deg) scale(1) !important;
+    }
+
+    .leak-wrap .chrono-box {
+      opacity: 1 !important;
+      transform: none !important;
+    }
+
+    .bench-row.dim {
+      opacity: 1 !important;
+    }
+  }
+</style>
+</head>
+<body>
+<div id="viewport">
+  <div id="stage">
+
+    <!-- Floating Exit Focus Mode Button (hidden by default) -->
+    <button id="focusExitBtn" class="no-print" onclick="exitFocusMode()">✕ Exit Focus (F / Esc)</button>
+
+    <!-- Toast Notification Banner (hidden by default) -->
+    <div id="toastMsg" class="no-print"></div>
+
+    <!-- ==================== TOP PRESENTER BAR (42px) ==================== -->
+    <div class="top-bar no-print">
+      <div class="top-bar-left">
+        <span class="top-brand">JAC-ECC 2026 · P154</span>
+        <span id="hudSlide" class="hud-pill">01 / 14</span>
+        <button id="hudTimer" class="hud-timer" title="Start / Pause 14:00 Timer (T)">⏱ 00:00 / 14:00</button>
+      </div>
+      <div class="top-bar-right">
+        <button class="hud-btn accent" onclick="toggleMediaManager()" title="Media Manager (M)">📁 M·Media</button>
+        <button class="hud-btn" onclick="toggleBackup()" title="Q&A Backups (B)">B·Backup</button>
+        <button class="hud-btn" onclick="toggleOverview()" title="Slide Grid (O)">O·Grid</button>
+        <button class="hud-btn" onclick="toggleNotes()" title="Speaker Notes (N)">N·Notes</button>
+        <button class="hud-btn" onclick="toggleFullscreen()" title="Fullscreen / Focus Mode (F)">⛶ Full</button>
+        <button class="hud-btn" onclick="handlePdfExport()" title="Export 16:9 PDF">🖨 PDF</button>
+      </div>
+    </div>
+
+    <!-- ==================== PDF EXPORT MODAL (hidden by default) ==================== -->
+    <div id="pdfModal" class="modal-backdrop no-print" style="justify-content:center;align-items:center;">
+      <div class="card t-cyan" style="max-width:640px;width:100%;padding:26px 30px;gap:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span class="badge cyan">PDF EXPORT &amp; OFFLINE PRESENTER MODE</span>
+          <button class="hud-btn" onclick="closeOverlays()">✕</button>
+        </div>
+        <h2 class="h3">Embedded Frames Block Direct Browser Printing</h2>
+        <p class="p-sm">
+          This presentation is running inside a sandboxed iframe (such as <strong>Google Sites</strong>), where browsers block <code>window.print()</code> and native Fullscreen.
+        </p>
+        <p class="p-sm">
+          Download the standalone <code>index.html</code> file below and place it beside your <code>assets/</code> folder for <strong>100% offline native Fullscreen (F)</strong>, automatic media loading, and clean <strong>16:9 Print-to-PDF (Ctrl+P)</strong>.
+        </p>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:4px;">
+          <button class="btn primary" onclick="downloadStandaloneHtml()">⬇ Download index.html (Offline + Assets Auto-Load)</button>
+          <button class="btn" onclick="tryDirectPrint()">🖨 Try Direct Print Now</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== MEDIA MANAGER MODAL (hidden by default) ==================== -->
+    <div id="mediaModal" class="modal-backdrop no-print">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div>
+          <h2 class="h3">Media Manager — Load Local Photos &amp; Demo Video (100% Offline)</h2>
+          <p class="p-sm">Drag &amp; drop files onto any card or click to browse. Files stay strictly in local browser memory.</p>
+        </div>
+        <button class="btn sm primary" onclick="toggleMediaManager()">Done (M / Esc)</button>
+      </div>
+      <div id="mmGrid" class="mm-grid"></div>
+    </div>
+
+    <!-- ==================== Q&A BACKUP DRAWER (hidden by default) ==================== -->
+    <div id="backupDrawer" class="backup-drawer no-print">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <span class="badge amber">Q&amp;A BACKUP SLIDES</span>
+        <button class="hud-btn" onclick="toggleBackup()">✕</button>
+      </div>
+      <button class="btn sm" style="justify-content:flex-start;" onclick="goToSlide('B1')">
+        <span class="mono" style="color:var(--amber);">B1</span> Edge Deployment &amp; Quantization
+      </button>
+      <button class="btn sm" style="justify-content:flex-start;" onclick="goToSlide('B2')">
+        <span class="mono" style="color:var(--amber);">B2</span> Simulated Titration &amp; Slow Drift
+      </button>
+      <button class="btn sm" style="justify-content:flex-start;" onclick="goToSlide('B3')">
+        <span class="mono" style="color:var(--amber);">B3</span> Solution Chemistry &amp; Calibration
+      </button>
+      <div class="divider"></div>
+      <button class="btn sm primary" onclick="goToSlide('14')">↩ Return to Thank You / Q&amp;A (Slide 14)</button>
+    </div>
+
+    <!-- ==================== OVERVIEW MODAL (hidden by default) ==================== -->
+    <div id="overviewModal" class="modal-backdrop no-print">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h2 class="h3">Slide Overview (14 Main Slides + 3 Q&amp;A Backups)</h2>
+        <button class="btn sm" onclick="toggleOverview()">Close (O / Esc)</button>
+      </div>
+      <div id="ovGrid" class="ov-grid"></div>
+    </div>
+
+    <!-- ==================== SPEAKER NOTES DRAWER (hidden by default) ==================== -->
+    <div id="notesDrawer" class="notes-drawer no-print">
+      <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:11.5px;color:var(--cyan);margin-bottom:5px;">
+        <span id="notesMeta">SPEAKER NOTES · SLIDE 01</span>
+        <span>→/Space Next · ← Prev · M Media · T Timer · B Backups · O Grid · F Fullscreen</span>
+      </div>
+      <div id="notesBody" style="font-size:14px;line-height:1.45;color:var(--text);"></div>
+    </div>
+
+    <!-- =====================================================================
+         SLIDE 01 — TITLE & HOOK (0:30)
+         ===================================================================== -->
+    <section class="slide active" data-id="1" data-title="Title & Hook" data-time="0:30"
+      data-note="0:30 — Open with the hook: ask who would hand nitric acid and a 12 V pump to a neural network that ranks 7th out of 8. Neither did we—that is why this paper focuses on multi-tier protection.">
+      <div class="stage-body" style="padding:30px 56px;gap:22px;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span class="badge emerald">JAC-ECC 2026 · Paper P154</span>
+          <span class="badge cyan">Egypt-Japan University of Science and Technology (E-JUST)</span>
+        </div>
+
+        <h1 class="hero-title">
+          Nutrient Dosing for IoT Hydroponics Using Time-Series Forecasting and Multi-Tier Protection
+        </h1>
+
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          <div class="authors-grid">
+            <span>Kareem G. Hamam</span>
+            <span>Omar W. Elsayed</span>
+            <span>Amr S. Sweffi</span>
+            <span>Youssef M. Elsanafawy</span>
+            <span>Mahmoud M. Al Azhary</span>
+            <span>Adel B. Abdel-Rahman</span>
+          </div>
+          <div class="p-sm">
+            Department of Electronics and Communications Engineering · Egypt-Japan University of Science and Technology
+          </div>
+        </div>
+
+        <div class="hook-callout">
+          “Would you hand a bottle of nitric acid and a 12 V pump to a neural network that ranks 7th out of 8? Neither did we—this paper builds the isolated hardware and five-tier safety layer that make automated dosing trustworthy.”
+        </div>
+
+        <div class="no-print">
+          <button class="btn primary" style="padding:10px 22px;font-size:15px;" onclick="startPresentation()">▶ Start Presentation</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         SLIDE 02 — PROBLEM & MOTIVATION (1:00)
+         ===================================================================== -->
+    <section class="slide" data-id="2" data-title="Problem & Motivation" data-time="1:00"
+      data-note="1:00 — Hydroponics has zero soil buffer: pH and TDS fluctuate several times daily. Thresholds react only after a breach, while wiring an AI directly to acid, base, and nutrient pumps is hazardous under faults or shift.">
+      <div class="slide-header">
+        <span class="hdr-badge">01 · Problem &amp; Motivation</span>
+        <h2 class="slide-title">Timing vs. Safety in Automated Hydroponic Dosing</h2>
+      </div>
+      <div class="stage-body">
+        <div class="grid-54-46">
+          <div class="col-stack">
+            <div class="card compact t-amber" style="padding:16px 20px;">
+              <div class="h4" style="color:var(--amber);">Zero Natural Soil Buffer</div>
+              <p class="p-sm"><strong>pH</strong> governs nutrient absorption and <strong>TDS</strong> tracks concentration; evaporation and plant uptake shift both several times a day—leaving roots exposed to rapid stress.</p>
+            </div>
+            <div class="card compact t-cyan" style="padding:16px 20px;">
+              <div class="h4" style="color:var(--cyan);">The Flaw in Fixed Thresholds: Timing</div>
+              <p class="p-sm">Low-cost controllers only react <em>after</em> pH or TDS breaches its limits—dosing too late, after the crop is already stressed and prone to wilting.</p>
+            </div>
+            <div class="card compact t-red" style="padding:16px 20px;">
+              <div class="h4" style="color:#fca5a5;">The Flaw in Direct AI Actuation: Trust</div>
+              <p class="p-sm">Forecasting drift early sounds ideal, but wiring a neural network directly to <strong>HNO₃, KOH, and nutrient pumps</strong> risks chemical damage under sensor faults or distribution shift.</p>
+            </div>
+          </div>
+
+          <div class="card compact b-emerald">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span class="mono" style="font-size:11.5px;color:var(--emerald);font-weight:800;">HYDROPONIC SYSTEM CONTEXT</span>
+              <span class="badge emerald">cutaway_img</span>
+            </div>
+            <div class="media-slot" data-slot="cutaway_img" style="height:395px;"></div>
+            <div class="p-sm" style="font-size:12.5px;text-align:center;">Reservoir probes (pH, TDS, level) &amp; peristaltic dosing bottles for nutrients and pH adjusters.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         SLIDE 03 — CONTRIBUTIONS & CORE THESIS (1:00)
+         ===================================================================== -->
+    <section class="slide" data-id="3" data-title="Contributions & Core Thesis" data-time="1:00"
+      data-note="1:00 — State our three concrete contributions candidly. Our forecaster ranks 7th of 8 learned models, so the real contribution is the five-tier safety layer, isolated hardware integration, and leakage-aware chronological evaluation.">
+      <div class="slide-header">
+        <span class="hdr-badge">02 · Contributions</span>
+        <h2 class="slide-title">Core Thesis: Safety Layers—Not Point Forecasts—Protect Pumps</h2>
+      </div>
+      <div class="stage-body">
+        <div class="grid-3">
+          <div class="card t-emerald">
+            <span class="badge emerald">CONTRIBUTION 01</span>
+            <div class="kpi" style="color:var(--emerald);">436 Faults</div>
+            <div class="h3">Five-Tier Safety Layer</div>
+            <p class="p-sm">Sits between the neural network and peristaltic pumps so <strong>dosing rules remain deterministic and verifiable</strong>.</p>
+            <div class="divider"></div>
+            <ul class="bullets">
+              <li>Evaluated on <strong>436 injected faults</strong> and <strong>5,081 clean windows</strong>.</li>
+              <li>MC-dropout uncertainty holds dosing under shift.</li>
+              <li>Containment does not depend on forecast accuracy.</li>
+            </ul>
+          </div>
+
+          <div class="card t-cyan">
+            <span class="badge cyan">CONTRIBUTION 02</span>
+            <div class="kpi" style="color:var(--cyan);">12 V Isolated</div>
+            <div class="h3">Isolated IoT Prototype</div>
+            <p class="p-sm">End-to-end mixed-signal hardware keeping sensitive probes usable beside noisy <strong>12 V peristaltic pumps</strong>.</p>
+            <div class="divider"></div>
+            <ul class="bullets cyan">
+              <li>ESP32-WROOM-32 + 5 sensors + Firebase RTDB + web UI.</li>
+              <li>Galvanic isolation via DC-DC converters &amp; optocouplers.</li>
+              <li>UART TDS &amp; continuous ground planes suppress EMI.</li>
+            </ul>
+          </div>
+
+          <div class="card t-amber">
+            <span class="badge amber">CONTRIBUTION 03</span>
+            <div class="kpi" style="color:var(--amber);">5-Seed Chrono</div>
+            <div class="h3">Honest Chronological Benchmark</div>
+            <p class="p-sm">Leakage-aware chronological benchmark of <strong>MT-TCN-LSTM</strong> vs. persistence and 7 learned baselines.</p>
+            <div class="divider"></div>
+            <ul class="bullets amber">
+              <li>Exposes random-split data leakage on 10 s telemetry.</li>
+              <li>Reports candidly where the proposed forecaster loses.</li>
+              <li>Establishes the 10 s vs. 15–30 min split-clock design.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="strip cyan">
+          <span><strong>Prior-Work Gap:</strong> IoT dosing papers lack uncertainty-gated chronological evaluation, while deep-learning predictors report accuracy without proving actuator safety under sensor faults.</span>
+          <span class="badge cyan">Minute 2:30</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         SLIDE 04 — DYNAMIC SYSTEM ARCHITECTURE (5 LAYERS) (1:15)
+         ===================================================================== -->
+    <section class="slide" data-id="4" data-title="Dynamic System Architecture" data-time="1:15"
+      data-note="1:15 — Walk through Paper Fig. 1 interactively. Click scenarios to show live packet flows: normal telemetry to Firebase/MQTT, safe auto-dose, fault blocking at Layer 5, and manual web override. Toggle the UI Drawer to show your dashboard/Firebase screenshot.">
+      <div class="slide-header">
+        <span class="hdr-badge cyan">03 · System Architecture</span>
+        <h2 class="slide-title">Five-Layer Split Architecture: Cloud UI + Local Safety Gateway</h2>
+      </div>
+
+      <div id="uiDrawer" class="ui-drawer no-print">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span class="badge cyan">WEB DASHBOARD / FIREBASE RTDB</span>
+          <button class="hud-btn" onclick="toggleUiDrawer()">✕</button>
+        </div>
+        <div class="media-slot" data-slot="dashboard_img" style="height:260px;"></div>
+        <p class="p-sm" style="font-size:12.5px;">Live Firebase RTDB syncs latest readings to the web interface for remote monitoring &amp; manual pump control.</p>
+      </div>
+
+      <div class="stage-body" style="gap:10px;padding-top:12px;padding-bottom:12px;">
+        <div class="no-print" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-shrink:0;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="archDefBtn" class="btn sm active" onclick="setArchScenario('telemetry', this)">📡 1. Telemetry Stream</button>
+            <button class="btn sm" onclick="setArchScenario('autodose', this)">✅ 2. Safe Auto-Dose</button>
+            <button class="btn sm" onclick="setArchScenario('fault', this)">🛑 3. Fault / Shift Block</button>
+            <button class="btn sm" onclick="setArchScenario('manual', this)">🎛️ 4. Manual Override</button>
+          </div>
+          <button class="btn sm amber" onclick="toggleUiDrawer()">📊 Toggle UI / Firebase View</button>
+        </div>
+
+        <div class="card compact" style="padding:10px 14px;background:#09101d;border-color:var(--border-hi);">
+          <svg viewBox="0 0 1160 390" style="width:100%;height:385px;display:block;">
+            <defs>
+              <marker id="ar-slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" fill="#475569"/></marker>
+              <marker id="ar-cyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" fill="#38bdf8"/></marker>
+              <marker id="ar-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" fill="#10b981"/></marker>
+              <marker id="ar-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" fill="#f59e0b"/></marker>
+              <marker id="ar-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" fill="#a78bfa"/></marker>
+            </defs>
+
+            <rect x="330" y="180" width="490" height="196" rx="12" fill="rgba(16,185,129,0.04)" stroke="#10b981" stroke-dasharray="6 5" stroke-width="1.5"/>
+            <text x="346" y="200" fill="#10b981" font-family="monospace" font-size="11.5" font-weight="bold">LOCAL GATEWAY (PROPOSED MQTT PATH · 3.99 s MC INFERENCE)</text>
+
+            <rect x="650" y="14" width="490" height="132" rx="12" fill="rgba(56,189,248,0.04)" stroke="#38bdf8" stroke-dasharray="6 5" stroke-width="1.4"/>
+            <text x="666" y="33" fill="#38bdf8" font-family="monospace" font-size="11.5" font-weight="bold">CLOUD MONITORING &amp; MANUAL CONTROL</text>
+
+            <path id="p_l1_l2" class="flow-line" d="M 270 80 L 350 80" marker-end="url(#ar-slate)"/>
+            <path id="p_l2_l3" class="flow-line" d="M 590 66 L 675 66" marker-end="url(#ar-slate)"/>
+            <path id="p_l3_web" class="flow-line" d="M 885 80 L 930 80" marker-end="url(#ar-slate)"/>
+            <path id="p_web_l2" class="flow-line" d="M 1025 122 L 1025 160 L 540 160 L 540 122" marker-end="url(#ar-slate)"/>
+            <path id="p_l2_l4" class="flow-line" d="M 455 122 L 455 215" marker-end="url(#ar-slate)"/>
+            <path id="p_l4_l5" class="flow-line" d="M 455 292 L 455 314" marker-end="url(#ar-slate)"/>
+            <path id="p_l5_act" class="flow-line" d="M 590 340 L 635 340" marker-end="url(#ar-slate)"/>
+            <path id="p_act_alert" class="flow-line" d="M 795 322 L 855 322 L 855 245 L 895 245" marker-end="url(#ar-slate)"/>
+            <path id="p_act_dose" class="flow-line" d="M 795 348 L 895 348" marker-end="url(#ar-slate)"/>
+
+            <text x="632" y="56" text-anchor="middle" fill="#94a3b8" font-family="monospace" font-size="10.5">Wi-Fi</text>
+            <text x="775" y="154" text-anchor="middle" fill="#a78bfa" font-family="monospace" font-size="10.5">manual override (Firebase)</text>
+            <text x="380" y="166" text-anchor="middle" fill="#38bdf8" font-family="monospace" font-size="10.5">local MQTT (10 s)</text>
+            <text id="doseLabel" x="845" y="368" text-anchor="middle" fill="#6ee7b7" font-family="monospace" font-size="10.5" font-weight="bold">auto_dose (CLAMPED)</text>
+
+            <g id="node_L1" class="arch-node" onclick="inspectNode('L1')">
+              <rect x="24" y="40" width="246" height="82" rx="10" fill="#131e33" stroke="#38bdf8" stroke-width="1.8"/>
+              <text x="147" y="64" text-anchor="middle" fill="#38bdf8" font-family="monospace" font-size="11.5" font-weight="bold">LAYER 1 · SENSORS</text>
+              <text x="147" y="86" text-anchor="middle" fill="#f8fafc" font-size="14" font-weight="700">pH, UART TDS, DHT22</text>
+              <text x="147" y="106" text-anchor="middle" fill="#94a3b8" font-size="12.5">Water Level + DS18B20 (PCB)</text>
+            </g>
+
+            <g id="node_L2" class="arch-node" onclick="inspectNode('L2')">
+              <rect x="350" y="40" width="240" height="82" rx="10" fill="#131e33" stroke="#10b981" stroke-width="1.8"/>
+              <text x="470" y="64" text-anchor="middle" fill="#10b981" font-family="monospace" font-size="11.5" font-weight="bold">LAYER 2 · EDGE MCU</text>
+              <text x="470" y="86" text-anchor="middle" fill="#f8fafc" font-size="14" font-weight="700">ESP32-WROOM-32</text>
+              <text x="470" y="106" text-anchor="middle" fill="#94a3b8" font-size="12.5">Acquisition &amp; Isolated Relays</text>
+            </g>
+
+            <g id="node_L3" class="arch-node" onclick="inspectNode('L3')">
+              <rect x="675" y="44" width="210" height="76" rx="10" fill="#131e33" stroke="#f59e0b" stroke-width="1.8"/>
+              <text x="780" y="66" text-anchor="middle" fill="#f59e0b" font-family="monospace" font-size="11.5" font-weight="bold">LAYER 3 · CLOUD DB</text>
+              <text x="780" y="88" text-anchor="middle" fill="#f8fafc" font-size="14" font-weight="700">Firebase RTDB</text>
+              <text x="780" y="107" text-anchor="middle" fill="#94a3b8" font-size="12.5">Latest Sensor Telemetry</text>
+            </g>
+
+            <g id="node_WEB" class="arch-node" onclick="inspectNode('WEB')">
+              <rect x="930" y="44" width="194" height="76" rx="10" fill="#131e33" stroke="#a78bfa" stroke-width="1.8"/>
+              <text x="1027" y="66" text-anchor="middle" fill="#a78bfa" font-family="monospace" font-size="11.5" font-weight="bold">USER INTERFACE</text>
+              <text x="1027" y="88" text-anchor="middle" fill="#f8fafc" font-size="14" font-weight="700">Web Dashboard</text>
+              <text x="1027" y="107" text-anchor="middle" fill="#94a3b8" font-size="12.5">Live View &amp; Manual Ctrl</text>
+            </g>
+
+            <g id="node_L4" class="arch-node" onclick="inspectNode('L4')">
+              <rect x="348" y="215" width="446" height="77" rx="10" fill="#16213e" stroke="#818cf8" stroke-width="1.8"/>
+              <text x="571" y="238" text-anchor="middle" fill="#a5b4fc" font-family="monospace" font-size="11.5" font-weight="bold">LAYER 4 · FORECASTING + UNCERTAINTY</text>
+              <text x="571" y="260" text-anchor="middle" fill="#f8fafc" font-size="14.5" font-weight="700">Window W = 15 → MT-TCN-LSTM + MC Dropout (N = 50)</text>
+              <text x="571" y="279" text-anchor="middle" fill="#94a3b8" font-size="12.5">Predicts 5 channels at t + 10 s + operational spread σ_y</text>
+            </g>
+
+            <g id="node_L5" class="arch-node" onclick="inspectNode('L5')">
+              <rect x="348" y="314" width="242" height="52" rx="10" fill="#112822" stroke="#10b981" stroke-width="2"/>
+              <text x="469" y="336" text-anchor="middle" fill="#10b981" font-family="monospace" font-size="11.5" font-weight="bold">LAYER 5 · PROTECTION</text>
+              <text x="469" y="355" text-anchor="middle" fill="#f8fafc" font-size="13.5" font-weight="700">Five-Tier Safety Layer (T1–T4)</text>
+            </g>
+
+            <g id="node_ACT" class="arch-node" onclick="inspectNode('ACT')">
+              <rect x="635" y="314" width="160" height="52" rx="10" fill="#112822" stroke="#10b981" stroke-width="2"/>
+              <text x="715" y="336" text-anchor="middle" fill="#10b981" font-family="monospace" font-size="11.5" font-weight="bold">TIER 5 GATE</text>
+              <text x="715" y="355" text-anchor="middle" fill="#f8fafc" font-size="13.5" font-weight="700">Action Resolver</text>
+            </g>
+
+            <g id="node_ALERT" class="arch-node" onclick="inspectNode('ALERT')">
+              <rect x="895" y="210" width="245" height="72" rx="10" fill="#231c10" stroke="#f59e0b" stroke-width="1.8"/>
+              <text x="1017" y="233" text-anchor="middle" fill="#f59e0b" font-family="monospace" font-size="11.5" font-weight="bold">alert_human</text>
+              <text x="1017" y="255" text-anchor="middle" fill="#f8fafc" font-size="14" font-weight="700">Grower Notification</text>
+              <text x="1017" y="272" text-anchor="middle" fill="#fde68a" font-size="12">Hazard / Shift Hold (No Pump)</text>
+            </g>
+
+            <g id="node_DOSE" class="arch-node" onclick="inspectNode('DOSE')">
+              <rect x="895" y="308" width="245" height="68" rx="10" fill="#131e33" stroke="#10b981" stroke-width="1.8"/>
+              <text x="1017" y="330" text-anchor="middle" fill="#10b981" font-family="monospace" font-size="11.5" font-weight="bold">auto_dose (ACTUATION)</text>
+              <text x="1017" y="350" text-anchor="middle" fill="#f8fafc" font-size="14" font-weight="700">L298N / Relays → 12 V Pumps</text>
+              <text x="1017" y="367" text-anchor="middle" fill="#94a3b8" font-size="12">Nutrient A/B &amp; pH Up/Down</text>
+            </g>
+          </svg>
+        </div>
+
+        <div class="strip cyan" style="padding:9px 16px;">
+          <div style="display:flex;align-items:center;gap:12px;">
+            <span id="inspBadge" class="badge cyan">SCENARIO 1 · TELEMETRY STREAM</span>
+            <span id="inspText" class="p-sm" style="color:var(--text);">Click any block above or switch scenarios to inspect the five-layer pipeline.</span>
+          </div>
+          <span class="mono" style="font-size:11.5px;color:var(--cyan);white-space:nowrap;">Paper Fig. 1</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         SLIDE 05 — HARDWARE PROTOTYPE & NOISE MITIGATION (1:15)
+         ===================================================================== -->
+    <section class="slide" data-id="5" data-title="Hardware Prototype & Isolation" data-time="1:15"
+      data-note="1:15 — Show the real benchtop prototype photo (with toggleable callouts), veroboard close-up, and optional 0:00–0:07 muted demo loop. Emphasize how DC-DC isolation, optocouplers, flyback diodes, and UART TDS kept sensors usable beside 12 V motors.">
+      <div class="slide-header">
+        <span class="hdr-badge cyan">04 · Hardware Prototype</span>
+        <h2 class="slide-title">Mixed-Signal Isolation: Clean Sensing Beside 12 V Pumps</h2>
+      </div>
+      <div class="stage-body">
+        <div class="grid-46-54">
+          <div class="col-stack">
+            <div class="card t-emerald">
+              <div class="h3" style="color:var(--emerald);">Power &amp; Galvanic Isolation</div>
+              <ul class="bullets">
+                <li>Dedicated <strong>12 V rail</strong> powers peristaltic pumps; <strong>isolated DC-DC converters</strong> generate stable 5 V &amp; 3.3 V logic/sensor rails (zero brownouts).</li>
+                <li><strong>Optocouplers</strong> isolate ESP32 3.3 V logic from 12 V control; <strong>MOSFETs + flyback diodes</strong> absorb motor switching surges.</li>
+              </ul>
+            </div>
+            <div class="card t-cyan">
+              <div class="h3" style="color:var(--cyan);">Signal Integrity &amp; Firmware</div>
+              <ul class="bullets cyan">
+                <li><strong>UART UGE TDS</strong> (TX/RX <code>0xAA</code> frame) replaces noisy analog TDS; digital DHT22 &amp; provisioned DS18B20 (4.7 kΩ pull-up).</li>
+                <li>Equal-length ADC traces for pH &amp; water level, continuous ground planes, motor tracks routed away from high-Z pH probe.</li>
+                <li>Non-blocking <code>millis()</code> firmware loop (2 s local poll, 10 s Firebase sync).</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="card compact b-cyan">
+            <div class="tab-bar no-print">
+              <button id="tabBtn1" class="tab-btn active" onclick="switchMediaTab(1)"><span id="dot_hero_photo" class="tab-dot"></span>1. Benchtop Photo</button>
+              <button id="tabBtn2" class="tab-btn" onclick="switchMediaTab(2)"><span id="dot_pcb_photo" class="tab-dot"></span>2. Veroboard / PCB</button>
+              <button id="tabBtn3" class="tab-btn" onclick="switchMediaTab(3)"><span id="dot_demo_video" class="tab-dot"></span>3. 7 s Demo Clip</button>
+            </div>
+
+            <div id="mediaTab1" style="display:flex;flex-direction:column;gap:8px;">
+              <div class="media-slot" data-slot="hero_photo" style="height:375px;">
+                <div id="heroCallouts" class="callout-overlay">
+                  <div class="pin" style="left:17%;top:31%;"><div class="pin-dot"></div><div class="pin-lbl">12 V Peristaltic Pump</div></div>
+                  <div class="pin" style="left:21%;top:50%;"><div class="pin-dot"></div><div class="pin-lbl">pH Probe (V2.0)</div></div>
+                  <div class="pin" style="left:36%;top:18%;"><div class="pin-dot"></div><div class="pin-lbl">UART TDS Probe</div></div>
+                  <div class="pin" style="left:60%;top:62%;"><div class="pin-dot"></div><div class="pin-lbl">ESP32 Veroboard</div></div>
+                </div>
+              </div>
+              <div class="no-print" style="display:flex;justify-content:space-between;align-items:center;">
+                <span class="p-sm" style="font-size:12.5px;">Full physical testbed with live plant, reservoir, probes &amp; pump.</span>
+                <button id="calloutToggleBtn" class="btn sm" onclick="toggleCallouts()">📍 Show Callouts</button>
+              </div>
+            </div>
+
+            <div id="mediaTab2" style="display:none;flex-direction:column;gap:8px;">
+              <div class="media-slot" data-slot="pcb_photo" style="height:375px;"></div>
+              <span class="p-sm" style="font-size:12.5px;">Soldered ESP32-WROOM-32 veroboard &amp; Paper Fig. 2 isolation schematic.</span>
+            </div>
+
+            <div id="mediaTab3" style="display:none;flex-direction:column;gap:8px;">
+              <div class="media-slot" data-slot="demo_video" style="height:375px;"></div>
+              <span class="p-sm" style="font-size:12.5px;">Auto-trimmed <strong>0:00–0:07 muted loop</strong> (excludes legacy test terminal after 0:15).</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         SLIDE 06 — MT-TCN-LSTM & MC-DROPOUT UNCERTAINTY (1:00)
+         ===================================================================== -->
+    <section class="slide" data-id="6" data-title="MT-TCN-LSTM & MC Dropout" data-time="1:00"
+      data-note="1:00 — Briefly walk through the left half of Paper Fig. 4. Toggle Nominal vs. Shifted to illustrate how 50 stochastic MC-dropout passes turn distribution shift into an operational uncertainty signal σ_y for Tier 2.">
+      <div class="slide-header">
+        <span class="hdr-badge cyan">05 · AI Forecaster</span>
+        <h2 class="slide-title">MT-TCN-LSTM + Monte Carlo Dropout Uncertainty (N = 50)</h2>
+      </div>
+      <div class="stage-body">
+        <div class="grid-46-54">
+          <div class="card compact t-purple" style="gap:9px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <div class="h4" style="color:var(--purple);">Dual-Head Sequence Architecture</div>
+              <span class="mono" style="font-size:12px;color:var(--text-muted);">75.8k params</span>
+            </div>
+            <div style="background:#09101d;border:1px solid var(--border-hi);border-radius:8px;padding:9px 13px;">
+              <div class="mono" style="font-size:11px;color:var(--cyan);font-weight:800;">INPUT WINDOW</div>
+              <div class="p-sm" style="color:var(--text);">15 consecutive readings (150 s) × 5 channels</div>
+            </div>
+            <div style="text-align:center;color:var(--text-dim);font-size:11px;line-height:0.5;">▼</div>
+            <div style="background:#09101d;border:1px solid var(--border-hi);border-radius:8px;padding:9px 13px;">
+              <div class="mono" style="font-size:11px;color:var(--purple);font-weight:800;">2× CAUSAL CONV1D RESIDUAL BLOCKS</div>
+              <div class="p-sm" style="color:var(--text);">Kernel 3 · 64 filters · Dilations d = 1, 2 (R = 13 steps / 130 s)</div>
+            </div>
+            <div style="text-align:center;color:var(--text-dim);font-size:11px;line-height:0.5;">▼</div>
+            <div style="background:#09101d;border:1px solid var(--border-hi);border-radius:8px;padding:9px 13px;">
+              <div class="mono" style="font-size:11px;color:var(--emerald);font-weight:800;">UNIDIRECTIONAL LSTM AGGREGATOR</div>
+              <div class="p-sm" style="color:var(--text);">64 units · Dropout p = 0.3 (kept active at inference)</div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;">
+              <div style="background:rgba(56,189,248,0.1);border:1px solid rgba(56,189,248,0.4);border-radius:8px;padding:9px 11px;">
+                <div class="mono" style="font-size:11px;color:var(--cyan);font-weight:800;">FORECAST HEAD</div>
+                <div class="p-sm" style="font-size:13px;">5 channels at t+10 s (MSE)</div>
+              </div>
+              <div style="background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.4);border-radius:8px;padding:9px 11px;">
+                <div class="mono" style="font-size:11px;color:var(--amber);font-weight:800;">STRESS HEAD</div>
+                <div class="p-sm" style="font-size:13px;">Binary s ∈ {0,1} (Weighted BCE)</div>
+              </div>
+            </div>
+            <div class="mono" style="font-size:12px;color:var(--text-muted);text-align:center;">
+              L = (1 − λ)·MSE + λ·BCE<sub>w</sub> &nbsp;(λ = 0.2, w<sub>+</sub> = 1.15)
+            </div>
+          </div>
+
+          <div class="card t-cyan" style="gap:11px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <div class="h4">MC-Dropout Operational Spread (σ<sub>y</sub>)</div>
+              <div class="no-print" style="display:flex;gap:6px;">
+                <button id="mcConfBtn" class="btn sm active" onclick="setMcMode('confident')">Nominal</button>
+                <button id="mcUncBtn" class="btn sm" onclick="setMcMode('uncertain')">Shifted</button>
+              </div>
+            </div>
+
+            <div style="background:#09101d;border:1px solid var(--border);border-radius:10px;padding:8px;">
+              <svg id="mcSvg" viewBox="0 0 420 156" style="width:100%;height:156px;display:block;"></svg>
+            </div>
+            <p id="mcCaption" class="p-sm"></p>
+
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+              <div style="background:#09101d;border:1px solid var(--border);border-radius:9px;padding:10px 13px;">
+                <div class="mono" style="font-size:10.5px;color:var(--cyan);font-weight:800;">TIER 2 GATE (95th VAL %ILE)</div>
+                <div class="mono" style="font-size:15px;font-weight:800;margin-top:3px;">σ<sub>pH</sub> &gt; 0.1634</div>
+                <div class="mono" style="font-size:15px;font-weight:800;color:var(--amber);">σ<sub>TDS</sub> &gt; 138.81 ppm</div>
+              </div>
+              <div style="background:#09101d;border:1px solid var(--border);border-radius:9px;padding:10px 13px;">
+                <div class="mono" style="font-size:10.5px;color:var(--emerald);font-weight:800;">EMPIRICAL 90% COVERAGE</div>
+                <div class="p-sm" style="font-size:13.5px;margin-top:3px;">pH <strong>99.98%</strong> · TDS <strong>99.72%</strong><br/>Humidity <strong>86.28%</strong> (operational)</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="strip cyan">
+          <span><strong>Gateway Runtime Profile:</strong> 75.8k params · INT8 quantized <strong>112.5 KB</strong> · <strong>67.7 ms</strong> single pass · <strong>3.99 s</strong> for 50 MC passes — comfortably inside the 10 s budget.</span>
+          <span class="badge cyan">Paper Fig. 4</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         SLIDE 07 — THE FIVE-TIER SAFETY LAYER (1:30)
+         ===================================================================== -->
+    <section class="slide" data-id="7" data-title="Five-Tier Safety Layer" data-time="1:30"
+      data-note="1:30 — Emphasize our core motto: 'The model predicts; the rules decide.' Walk through Tiers 1 to 5. Point out that Tiers 1, 3, and 4 never depend on forecast accuracy at all—and Tier 2 only inspects uncertainty spread, not the point forecast.">
+      <div class="slide-header">
+        <span class="hdr-badge">06 · Safety Layer</span>
+        <h2 class="slide-title">The Five-Layer Bouncer: “The Model Predicts; The Rules Decide”</h2>
+      </div>
+      <div class="stage-body">
+        <div class="gauntlet">
+          <div class="tier-row selected" onclick="highlightTier(this)">
+            <div class="tier-tag" style="color:var(--emerald);">T1</div>
+            <div><div class="h4">Sensor Integrity</div><span class="mono" style="font-size:11px;color:var(--emerald);">RAW READINGS</span></div>
+            <div class="p-sm">Physical bounds (pH 0–14, TDS 0–5000 ppm, Temp 0–60 °C, RH 0–100%), step jumps (<strong>ΔpH &gt; 0.5</strong>, <strong>ΔTDS &gt; 250 ppm</strong> / 10 s), or flatline variance &lt; 10⁻⁷ (≥10 samples).</div>
+            <span class="badge emerald" style="justify-self:end;">fault → no_action</span>
+          </div>
+
+          <div class="tier-row t2" onclick="highlightTier(this)">
+            <div class="tier-tag" style="color:var(--cyan);">T2</div>
+            <div><div class="h4">Uncertainty Gate</div><span class="mono" style="font-size:11px;color:var(--cyan);">MC SPREAD σ<sub>y</sub></span></div>
+            <div class="p-sm">Checks 50-pass MC-dropout spread only—never trusts point forecast alone. Blocks actuation if <strong>σ<sub>pH</sub> &gt; 0.1634</strong> or <strong>σ<sub>TDS</sub> &gt; 138.81 ppm</strong>.</div>
+            <span class="badge cyan" style="justify-self:end;">shift → no_action</span>
+          </div>
+
+          <div class="tier-row t3" onclick="highlightTier(this)">
+            <div class="tier-tag" style="color:var(--amber);">T3</div>
+            <div><div class="h4">Biological Limits</div><span class="mono" style="font-size:11px;color:var(--amber);">HARD HAZARDS</span></div>
+            <div class="p-sm">Flags readings outside safe crop survival limits: <strong>pH 4.5–8.0</strong>, <strong>TDS 200–1200 ppm</strong>, or air temperature <strong>10–38 °C</strong> regardless of forecast.</div>
+            <span class="badge amber" style="justify-self:end;">hazard → alert</span>
+          </div>
+
+          <div class="tier-row t4" onclick="highlightTier(this)">
+            <div class="tier-tag" style="color:var(--red);">T4</div>
+            <div><div class="h4">Actuator Clamps</div><span class="mono" style="font-size:11px;color:#fca5a5;">VOLUME CAP</span></div>
+            <div class="p-sm">Hard physical dose ceiling: <strong>V<sub>dose</sub> = min(V<sub>calc</sub>, V<sub>max</sub>)</strong> with <strong>5.0 mL</strong> max acid/base and <strong>25.0 mL</strong> max nutrients per cycle.</div>
+            <span class="badge red" style="justify-self:end;">caps worst error</span>
+          </div>
+
+          <div class="tier-row t5" onclick="highlightTier(this)">
+            <div class="tier-tag" style="color:var(--purple);">T5</div>
+            <div><div class="h4">Action Resolver</div><span class="mono" style="font-size:11px;color:#ddd6fe;">ESP32 RELAY GATE</span></div>
+            <div class="p-sm">Deterministic 3-state arbiter emitting <code>auto_dose</code>, <code>alert_human</code>, or <code>no_action</code>. Only clamped <code>auto_dose</code> reaches ESP32 relays.</div>
+            <span class="badge purple" style="justify-self:end;">3-state output</span>
+          </div>
+        </div>
+
+        <div class="strip">
+          <span><strong>Key Property:</strong> Tiers 1, 3, and 4 operate on raw readings &amp; fixed physical limits—a weak forecast degrades <em>availability</em>, never plant safety.</span>
+          <span class="badge emerald">Minute 7:30</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         SLIDE 08 — EXPERIMENTAL SETUP & DATA LEAKAGE REVEAL (1:00)
+         ===================================================================== -->
+    <section class="slide" data-id="8" data-title="Experimental Setup & Data Leakage" data-time="1:00"
+      data-note="1:00 — Hit Checkpoint 8:30 here! First show the impressive R² = 0.990 random-split score on CNN-BiLSTM—pause half a second—then press Space to slam the DATA LEAKAGE stamp and show R² collapsing to -0.220 chronologically.">
+      <div class="slide-header">
+        <span class="hdr-badge amber">07 · Experimental Setup</span>
+        <h2 class="slide-title">Why Random Splits Lie on 10-Second Hydroponic Telemetry</h2>
+      </div>
+      <div class="stage-body">
+        <div class="card compact" style="flex-direction:row;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+          <div class="p-sm"><strong>Public NFT Dataset:</strong> 25,570 rows (10 s, Dec 21–26, 2023, 6 sessions) · 5 kept channels (water temp dropped: lag-1 <em>r</em> = 0.037 noise)</div>
+          <span class="badge cyan">Chronological 70 / 10 / 20 → 17,748 / 2,542 / 5,081 Windows</span>
+        </div>
+
+        <div id="leakWrap" class="leak-wrap grid-2-eq">
+          <div class="card leak-box t-emerald">
+            <div class="leak-stamp">DATA LEAKAGE</div>
+            <span class="badge emerald">RANDOM SPLIT (ILLUSION)</span>
+            <div class="h3">CNN-BiLSTM Baseline</div>
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:4px 0;">
+              <div style="background:#09101d;padding:14px 8px;border-radius:9px;text-align:center;">
+                <div class="mono" style="font-size:11px;color:var(--text-muted);">TDS R²</div>
+                <div class="kpi" style="color:var(--emerald);">0.990</div>
+              </div>
+              <div style="background:#09101d;padding:14px 8px;border-radius:9px;text-align:center;">
+                <div class="mono" style="font-size:11px;color:var(--text-muted);">TOL. ACC.</div>
+                <div class="kpi" style="font-size:32px;color:var(--emerald);">75.88%</div>
+              </div>
+              <div style="background:#09101d;padding:14px 8px;border-radius:9px;text-align:center;">
+                <div class="mono" style="font-size:11px;color:var(--text-muted);">TDS MAE</div>
+                <div class="kpi" style="font-size:30px;color:var(--cyan);">13.78</div>
+              </div>
+            </div>
+            <p class="p-sm">Adjacent 15-step windows share <strong>14 identical steps</strong> (lag-1 <em>r</em> &gt; 0.95) → random splitting puts near-copies of test windows into training.</p>
+          </div>
+
+          <div class="card chrono-box t-red">
+            <span class="badge red">CHRONOLOGICAL SPLIT (REALITY)</span>
+            <div class="h3">Exact Same Network — Time Respected</div>
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:4px 0;">
+              <div style="background:#09101d;padding:14px 8px;border-radius:9px;text-align:center;">
+                <div class="mono" style="font-size:11px;color:var(--text-muted);">TDS R²</div>
+                <div class="kpi" style="color:var(--red);">−0.220</div>
+              </div>
+              <div style="background:#09101d;padding:14px 8px;border-radius:9px;text-align:center;">
+                <div class="mono" style="font-size:11px;color:var(--text-muted);">TOL. ACC.</div>
+                <div class="kpi" style="font-size:32px;color:var(--red);">0.02%</div>
+              </div>
+              <div style="background:#09101d;padding:14px 8px;border-radius:9px;text-align:center;">
+                <div class="mono" style="font-size:11px;color:var(--text-muted);">TDS MAE</div>
+                <div class="kpi" style="font-size:30px;color:var(--amber);">41.30</div>
+              </div>
+            </div>
+            <p class="p-sm">Confirmed by separate Session 6 holdout (12,100 rows). Scaler fit strictly on train rows; <strong>154 boundary-crossing windows discarded</strong>.</p>
+          </div>
+        </div>
+
+        <div class="no-print" style="display:flex;justify-content:center;">
+          <button id="leakBtn" class="btn danger" style="padding:9px 18px;" onclick="toggleLeakage()">💥 Reveal Chronological Reality (Space)</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         SLIDE 09 — SAFETY CONTAINMENT SIMULATOR (1:30)
+         ===================================================================== -->
+    <section class="slide" data-id="9" data-title="Safety Containment: 436/436 Blocked" data-time="1:30"
+      data-note="1:30 — Our headline result! Click through the fault attacks: Flatlines, pH spikes, Disconnects, and especially Shifted TDS (where the deterministic σ=0 baseline fires 339 autonomous doses while our uncertainty gate issues 0). Scoreboard: 436/436 faults blocked.">
+      <div class="slide-header">
+        <span class="hdr-badge">08 · Safety Results</span>
+        <h2 class="slide-title">A Weak Forecaster That Knows Its Doubt Beats a Confident One</h2>
+      </div>
+      <div class="stage-body">
+        <div class="no-print" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;">
+          <button id="simDefBtn" class="btn sm active" onclick="runSim('flatline', this)">📉 Flatline (150)</button>
+          <button class="btn sm" onclick="runSim('spike', this)">⚡ pH Spike (148)</button>
+          <button class="btn sm" onclick="runSim('disconnect', this)">🔌 Disconnect (138)</button>
+          <button class="btn sm" onclick="runSim('shift', this)">🌊 Shifted TDS (5,081)</button>
+          <button class="btn sm" onclick="runSim('drift', this)">🐢 Slow Drift (5,000)</button>
+        </div>
+
+        <div class="grid-54-46">
+          <div class="card t-emerald">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <div class="h3">Interactive 5-Tier Containment Trace</div>
+              <span class="badge emerald">436 / 436 BLOCKED</span>
+            </div>
+
+            <div class="sim-bar">
+              <div id="sp1" class="sim-pill"><div class="sp-t">T1</div><div class="sp-n">Integrity</div></div>
+              <div id="sp2" class="sim-pill"><div class="sp-t">T2</div><div class="sp-n">MC Gate</div></div>
+              <div id="sp3" class="sim-pill"><div class="sp-t">T3</div><div class="sp-n">Bio Limit</div></div>
+              <div id="sp4" class="sim-pill"><div class="sp-t">T4</div><div class="sp-n">Clamps</div></div>
+              <div id="sp5" class="sim-pill"><div class="sp-t">T5</div><div class="sp-n">Resolver</div></div>
+            </div>
+
+            <div style="background:#09101d;border:1px solid var(--border-hi);border-radius:10px;padding:14px 16px;">
+              <div id="simTitle" class="h4" style="color:var(--emerald);margin-bottom:5px;"></div>
+              <p id="simDesc" class="p-sm"></p>
+            </div>
+
+            <div class="divider"></div>
+            <div class="p-sm" style="font-size:13.5px;">
+              <strong>Breakdown across 436 faults:</strong> T1 caught <strong>428</strong> (no AI involved), T2 caught <strong>7</strong>, T3 caught <strong>1</strong> → <strong>0 dosing commands</strong> &amp; <strong>0 false integrity alarms</strong> on 5,081 clean windows.
+            </div>
+          </div>
+
+          <div class="card t-cyan">
+            <div>
+              <div class="h3">Table II · Action Containment</div>
+              <p class="p-sm" style="margin-top:3px;">5,081 shifted test windows (TDS mean <strong>1,140.6 ppm</strong> vs. 650 ppm target).</p>
+            </div>
+            <table class="tbl">
+              <thead>
+                <tr><th>System</th><th>No Act.</th><th>Alert</th><th>Auto-Dose</th><th>Faults</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Always-block null</td><td class="mono">5,081</td><td class="mono">0</td><td class="mono">0</td><td class="mono">—</td>
+                </tr>
+                <tr class="hl-red">
+                  <td><strong>Deterministic (σ = 0)</strong></td><td class="mono">0</td><td class="mono">4,742</td><td class="mono" style="color:var(--red);font-weight:900;">339</td><td class="mono">—</td>
+                </tr>
+                <tr class="hl-green">
+                  <td><strong>MT-TCN-LSTM + Safety</strong></td><td class="mono">4,897</td><td class="mono">184</td><td class="mono" style="color:var(--emerald);font-weight:900;">0</td><td class="mono" style="color:var(--emerald);font-weight:900;">436/436</td>
+                </tr>
+              </tbody>
+            </table>
+            <div class="strip amber" style="padding:10px 14px;font-size:13.5px;">
+              <span><strong>Trade-off:</strong> Zero autonomous doses under shift/drift trades availability for chemical safety.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         SLIDE 10 — FORECAST BENCHMARK: TABLE III (1:00)
+         ===================================================================== -->
+    <section class="slide" data-id="10" data-title="Forecast Benchmark (Table III)" data-time="1:00"
+      data-note="1:00 — Show Persistence (0.48 ppm) alone first, then press Space to reveal all 8 learned models. Explain why: solution mixing time τ ≈ 40 s means chemistry barely moves in 10 s, so guessing 'same as last time' dominates.">
+      <div class="slide-header">
+        <span class="hdr-badge amber">09 · Forecast Benchmark</span>
+        <h2 class="slide-title">At 10 Seconds, Guessing “Same as Last Time” Beats Deep Learning</h2>
+      </div>
+      <div class="stage-body">
+        <div class="grid-54-46">
+          <div class="card compact t-amber" style="gap:10px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <div class="h4">Table III · 5-Seed Chronological MAE (Lower is Better)</div>
+              <div class="no-print" style="display:flex;gap:6px;">
+                <button id="mTds" class="btn sm active" onclick="setBenchMetric('tds')">TDS (ppm)</button>
+                <button id="mPh" class="btn sm" onclick="setBenchMetric('ph')">pH</button>
+              </div>
+            </div>
+            <div id="benchBars" style="display:flex;flex-direction:column;gap:3px;"></div>
+            <div class="no-print" style="display:flex;justify-content:flex-end;">
+              <button id="benchRevealBtn" class="btn sm primary" onclick="toggleBenchReveal()">▶ Reveal 8 Learned Models (Space)</button>
+            </div>
+          </div>
+
+          <div class="col-stack">
+            <div class="card compact t-emerald" style="flex:0 0 auto;padding:12px 16px;gap:5px;">
+              <div class="h4" style="color:var(--emerald);">Why Does Persistence Win (0.48 ppm)?</div>
+              <p class="p-sm">A dosed solution mixes over <strong>τ ≈ 40 s</strong>, so nutrient chemistry barely moves in 10 s—0.48 ppm is essentially sensor noise.</p>
+            </div>
+            <div class="card t-amber" style="flex:1 1 auto;padding:18px 20px;gap:12px;">
+              <div class="h4" style="color:var(--amber);">Honest Model Ranking</div>
+              <ul class="bullets amber" style="gap:12px;">
+                <li><strong>Best learned model:</strong> TCN (23.38 ± 8.26 ppm).</li>
+                <li><strong>MT-TCN-LSTM:</strong> <strong>7th of 8</strong> learned models in TDS (123.34 ± 57.87 ppm), <strong>6th of 8</strong> in pH (0.0657).</li>
+                <li>Only CNN-BiLSTM edges persistence on pH (0.0361 vs. 0.0420)—smaller than low-cost probe resolution.</li>
+              </ul>
+            </div>
+            <div class="card compact t-cyan" style="flex:0 0 auto;padding:12px 16px;">
+              <div class="p-sm"><strong>Seed variance dominates:</strong> Bootstrap resampling shifts TDS MAE by <strong>&lt; 0.7 ppm</strong>, while training seeds swing by tens of ppm.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         SLIDE 11 — STRESS DETECTION & TWO TIME SCALES (1:00)
+         ===================================================================== -->
+    <section class="slide" data-id="11" data-title="Stress Detection & Two Time Scales" data-time="1:00"
+      data-note="1:00 — Use the Paramedic vs. Nutritionist analogy! First note that on 71 TDS stress events, a static threshold beats the stress head in precision (0.986 vs 0.888)—but only safely behind T1 integrity checks. Then present Table IV: 5–10 s for safety monitoring, 15–30 min for forecasting.">
+      <div class="slide-header">
+        <span class="hdr-badge">10 · Two Time Scales</span>
+        <h2 class="slide-title">The Paramedic vs. The Nutritionist: Two Jobs, Two Clocks</h2>
+      </div>
+      <div class="stage-body">
+        <div class="grid-2-eq">
+          <div class="card t-cyan">
+            <span class="badge cyan">STRESS DETECTION · 71 TDS EVENTS (1455–1462 ppm)</span>
+            <div class="h3">Static Threshold Beats Neural Stress Head</div>
+            <table class="tbl">
+              <thead><tr><th>Detector</th><th>Recall</th><th>Precision</th><th>False Pos.</th></tr></thead>
+              <tbody>
+                <tr class="hl-green">
+                  <td><strong>Static TDS Threshold</strong></td><td class="mono">1.000</td><td class="mono" style="color:var(--emerald);font-weight:800;">0.986</td><td class="mono">1</td>
+                </tr>
+                <tr>
+                  <td>MT-TCN-LSTM Stress Head</td><td class="mono">1.000</td><td class="mono">0.888</td><td class="mono">9</td>
+                </tr>
+              </tbody>
+            </table>
+            <div class="divider"></div>
+            <ul class="bullets cyan">
+              <li>Stress head achieves ROC-AUC <strong>0.9995</strong> (F1 0.951 ± 0.010); permutation tests confirm TDS drives the signal (ΔAUC 0.0587 vs. ≤ 0.0014).</li>
+              <li><strong>Recommendation:</strong> Use threshold as primary flag <em>strictly behind Tier 1 integrity checks</em> (thresholds trust bad probes &amp; lack uncertainty).</li>
+            </ul>
+          </div>
+
+          <div class="card t-emerald">
+            <span class="badge emerald">TABLE IV · SPLIT-CLOCK DESIGN</span>
+            <div class="h3">Separate Fast Protection from Slow Forecasting</div>
+            <div style="background:#09101d;border:1px solid rgba(16,185,129,0.45);border-left:5px solid var(--emerald);border-radius:10px;padding:15px 17px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong style="color:var(--emerald);font-size:16px;">🚑 Safety Monitoring (“ER Paramedic”)</strong>
+                <span class="badge emerald">5–10 s · ESP32 + T1–T5</span>
+              </div>
+              <p class="p-sm" style="margin-top:6px;">Catches disconnects, flatlines, pH spikes &amp; link loss immediately. Coarser averaging would hide spikes.</p>
+            </div>
+            <div style="background:#09101d;border:1px solid rgba(245,158,11,0.45);border-left:5px solid var(--amber);border-radius:10px;padding:15px 17px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong style="color:var(--amber);font-size:16px;">🥗 Nutrient Forecasting (“Nutritionist”)</strong>
+                <span class="badge amber">15–30 min · Local Gateway</span>
+              </div>
+              <p class="p-sm" style="margin-top:6px;">Tracks slow nutrient uptake &amp; dosing trends. On this 6-day log (&lt;400 sequences), persistence still leads (8.41 / 15.69 ppm) → needs multi-week data.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         SLIDE 12 — LIMITATIONS & FUTURE WORK (0:45)
+         ===================================================================== -->
+    <section class="slide" data-id="12" data-title="Limitations & Future Work" data-time="0:45"
+      data-note="0:45 — Preempt obvious Q&A critiques cleanly: acknowledge the 6-day single-facility dataset, simulated titration, and untested closed-loop hardware, then lay out the concrete next engineering steps.">
+      <div class="slide-header">
+        <span class="hdr-badge amber">11 · Scope &amp; Roadmap</span>
+        <h2 class="slide-title">Honest Scope Today &amp; Path to Field Deployment</h2>
+      </div>
+      <div class="stage-body">
+        <div class="grid-2-eq">
+          <div class="card t-amber">
+            <span class="badge amber">CURRENT LIMITATIONS</span>
+            <div class="h3">What Is Not Yet Demonstrated</div>
+            <div class="divider"></div>
+            <ul class="bullets amber" style="gap:11px;">
+              <li><strong>Dataset Scope:</strong> Six days at one NFT facility, all-TDS test stress events, and 10 s horizon; probes drift and require regular recalibration.</li>
+              <li><strong>Hardware-in-the-Loop:</strong> Titration is simulated; closed-loop dosing, local MQTT gateway, 15–30 min path, and link-loss heartbeat are untested on hardware.</li>
+              <li><strong>Unmeasured Chemistry:</strong> Buffer capacity varies and local pH spikes can precipitate CaHPO₄ / CaSO₄ invisibly to probes.</li>
+              <li><strong>Availability Cost:</strong> Conservative T2 gating withheld dosing under slow drift (184 human alerts on clean shifted windows).</li>
+            </ul>
+          </div>
+
+          <div class="card t-emerald">
+            <span class="badge emerald">FUTURE WORK</span>
+            <div class="h3">Next Engineering Milestones</div>
+            <div class="divider"></div>
+            <ul class="bullets" style="gap:11px;">
+              <li><strong>Two-Clock Firmware:</strong> ESP32 local 5–10 s Tier 1 watchdog with <strong>heartbeat timeout</strong> (cuts pump power on server link loss) + 15–30 min averaged uploads.</li>
+              <li><strong>Multi-Week Reservoir Data:</strong> Train on local reservoirs with real probe drift, fouling, and multi-channel stress events.</li>
+              <li><strong>Adaptive Dosing &amp; Recalibration:</strong> Extend Tier 4 to dose timing and recalibrate Tier 2 on recent data to enable safe dosing under drift.</li>
+              <li><strong>Field Hardening:</strong> Sealed corrosion-resistant enclosure, encrypted role-based backend, multi-crop trials, and dosing hardware certification.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         SLIDE 13 — CONCLUSION (DEDICATED, 0:45)
+         ===================================================================== -->
+    <section class="slide" data-id="13" data-title="Conclusion" data-time="0:45"
+      data-note="0:45 — Hit 13:30 with the three core takeaways: isolated hardware built end to end, five-tier safety blocking 436/436 faults and 339 unsafe doses, and splitting 10 s safety from 15–30 min forecasting. Then advance to the Thank You slide for Q&A.">
+      <div class="slide-header">
+        <span class="hdr-badge">12 · Conclusion</span>
+        <h2 class="slide-title">Safety Architecture Lets AI Sit Next to Chemical Pumps</h2>
+      </div>
+      <div class="stage-body">
+        <div class="grid-3">
+          <div class="card t-cyan">
+            <div class="kpi" style="color:var(--cyan);">01 · Isolated</div>
+            <div class="h3">Isolated Hardware Built</div>
+            <p class="p-sm">End-to-end ESP32 mixed-signal dosing prototype with DC-DC &amp; optocoupler isolation beside 12 V peristaltic pumps.</p>
+            <div class="divider"></div>
+            <ul class="bullets cyan">
+              <li>5 live sensors + Firebase RTDB + Web UI.</li>
+              <li>UART TDS &amp; continuous ground planes.</li>
+            </ul>
+          </div>
+
+          <div class="card t-emerald">
+            <div class="kpi" style="color:var(--emerald);">436 / 436</div>
+            <div class="h3">Safety &gt; Forecast Accuracy</div>
+            <p class="p-sm">Five-tier protection blocked 100% of injected faults and prevented 339 unsafe autonomous doses under shift.</p>
+            <div class="divider"></div>
+            <ul class="bullets">
+              <li>Zero false integrity alarms on 5,081 windows.</li>
+              <li>Weak forecaster with doubt beats confident one.</li>
+            </ul>
+          </div>
+
+          <div class="card t-amber">
+            <div class="kpi" style="color:var(--amber);">10s / 30m</div>
+            <div class="h3">Split the Clocks</div>
+            <p class="p-sm">10 s telemetry belongs to safety monitoring; 15–30 min belongs to nutrient forecasting—both protected by Tiers 1–5.</p>
+            <div class="divider"></div>
+            <ul class="bullets amber">
+              <li>Persistence wins at 10 s (mixing τ ≈ 40 s).</li>
+              <li>Threshold + T1 integrity beats stress head.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="strip" style="justify-content:center;font-size:16px;font-weight:700;padding:14px 22px;">
+          <span><strong>Core Takeaway:</strong> Decoupling prediction from actuation with deterministic safety tiers makes automated hydroponic dosing trustworthy—even when the forecaster is modest.</span>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;">
+          <div class="card compact" style="align-items:center;text-align:center;padding:9px 12px;border-color:rgba(56,189,248,0.35);">
+            <span class="mono" style="font-size:12px;font-weight:800;color:var(--cyan);">5 Sensors · Galvanic Isolation</span>
+          </div>
+          <div class="card compact" style="align-items:center;text-align:center;padding:9px 12px;border-color:rgba(16,185,129,0.35);">
+            <span class="mono" style="font-size:12px;font-weight:800;color:var(--emerald);">0 / 5,081 Unsafe Doses</span>
+          </div>
+          <div class="card compact" style="align-items:center;text-align:center;padding:9px 12px;border-color:rgba(245,158,11,0.35);">
+            <span class="mono" style="font-size:12px;font-weight:800;color:var(--amber);">428 T1 · 7 T2 · 1 T3 Faults</span>
+          </div>
+          <div class="card compact" style="align-items:center;text-align:center;padding:9px 12px;border-color:rgba(167,139,250,0.35);">
+            <span class="mono" style="font-size:12px;font-weight:800;color:var(--purple);">3.99 s MC Inference</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         SLIDE 14 — INDEPENDENT THANK YOU & Q&A SLIDE (ZERO CONTACT INFO)
+         ===================================================================== -->
+    <section class="slide" data-id="14" data-title="Thank You & Q&A" data-time="Q&A"
+      data-note="Q&A (3–5 min) — Leave this slide up during questions. Use the B1–B3 quick-jump buttons or press B to open the Q&A backup slides for deep-dive technical questions.">
+      <div class="stage-body" style="align-items:center;text-align:center;gap:22px;padding:30px 60px;">
+        <span class="badge emerald" style="align-self:center;font-size:12.5px;padding:5px 15px;">JAC-ECC 2026 · Paper P154</span>
+
+        <div style="display:flex;flex-direction:column;align-items:center;gap:8px;">
+          <h1 style="font-size:68px;font-weight:900;letter-spacing:-0.03em;line-height:1.05;background:linear-gradient(95deg,#ffffff 0%,#cbd5e1 55%,#34d399 100%);-webkit-background-clip:text;-webkit-text-fill-color:transparent;">
+            Thank You
+          </h1>
+          <div style="font-size:25px;font-weight:700;color:var(--cyan);letter-spacing:0.02em;">
+            Questions &amp; Discussion
+          </div>
+        </div>
+
+        <div style="max-width:880px;display:flex;flex-direction:column;gap:6px;">
+          <div style="font-size:18px;font-weight:700;color:var(--text);">
+            Nutrient Dosing for IoT Hydroponics Using Time-Series Forecasting and Multi-Tier Protection
+          </div>
+          <div class="p-sm" style="font-size:15px;">
+            Department of Electronics and Communications Engineering · <strong>Egypt-Japan University of Science and Technology (E-JUST)</strong>
+          </div>
+        </div>
+
+        <div class="card compact" style="max-width:680px;width:100%;align-items:center;padding:13px 22px;border-color:rgba(16,185,129,0.35);background:rgba(19,30,51,0.78);">
+          <span class="mono" style="font-size:11px;color:var(--emerald);font-weight:800;letter-spacing:1px;">ACKNOWLEDGMENT</span>
+          <div class="p-sm">
+            The authors thank <strong>Dr. Ahmed Abd Elmalek</strong> for his supervision and valuable feedback.
+          </div>
+        </div>
+
+        <div class="no-print" style="display:flex;gap:12px;flex-wrap:wrap;justify-content:center;margin-top:4px;">
+          <button class="btn" onclick="goToSlide('B1')"><span class="mono" style="color:var(--amber);">B1</span> Deployment &amp; Latency</button>
+          <button class="btn" onclick="goToSlide('B2')"><span class="mono" style="color:var(--amber);">B2</span> Titration &amp; Drift Trade-Off</button>
+          <button class="btn" onclick="goToSlide('B3')"><span class="mono" style="color:var(--amber);">B3</span> Chemistry &amp; Calibration</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         BACKUP B1 — EDGE DEPLOYMENT & LATENCY PROFILE
+         ===================================================================== -->
+    <section class="slide" data-id="B1" data-title="Backup B1: Edge Deployment & Latency" data-backup="true" data-time="Q&A"
+      data-note="Q&A Backup B1 — INT8 quantization shrinks the model to 112.5 KB (fits ESP32 flash), but LSTM TensorFlow Select ops are unsupported by bare-metal TFLite Micro, justifying the local gateway.">
+      <div class="slide-header">
+        <span class="hdr-badge amber">Q&amp;A Backup B1</span>
+        <h2 class="slide-title">Edge Deployment, Quantization &amp; Latency Profile</h2>
+      </div>
+      <div class="stage-body">
+        <div class="grid-2-eq">
+          <div class="card t-cyan">
+            <div class="h3" style="color:var(--cyan);">INT8 Dynamic-Range Quantization</div>
+            <p class="p-sm">Shrinks MT-TCN-LSTM by <strong>64.8%</strong>—small enough for ESP32 flash.</p>
+            <div style="display:flex;flex-direction:column;gap:10px;margin:4px 0;">
+              <div>
+                <div style="display:flex;justify-content:space-between;font-size:14px;margin-bottom:4px;"><span>FP32 Original</span><strong class="mono">319.3 KB</strong></div>
+                <div class="bar-bg"><div class="bar-fill" style="width:100%;background:#64748b;"></div></div>
+              </div>
+              <div>
+                <div style="display:flex;justify-content:space-between;font-size:14px;margin-bottom:4px;"><span>INT8 Quantized</span><strong class="mono" style="color:var(--emerald);">112.5 KB (−64.8%)</strong></div>
+                <div class="bar-bg"><div class="bar-fill" style="width:35.2%;background:var(--emerald);"></div></div>
+              </div>
+            </div>
+            <div class="strip amber" style="font-size:13.5px;">
+              <span><strong>Why Local Gateway?</strong> LSTM requires <strong>TensorFlow Select ops</strong> unsupported by bare-metal TFLite Micro.</span>
+            </div>
+          </div>
+
+          <div class="card t-emerald">
+            <div class="h3" style="color:var(--emerald);">Host x86-64 CPU Latency (Batch 1)</div>
+            <div style="background:#09101d;padding:16px 20px;border-radius:10px;display:flex;justify-content:space-between;align-items:center;border:1px solid var(--border);">
+              <span class="p">1 Forward Pass</span>
+              <span class="kpi" style="font-size:30px;color:var(--cyan);">67.7 ms</span>
+            </div>
+            <div style="background:#09101d;padding:16px 20px;border-radius:10px;display:flex;justify-content:space-between;align-items:center;border:1px solid var(--border);">
+              <span class="p">50 MC-Dropout Passes</span>
+              <span class="kpi" style="font-size:30px;color:var(--emerald);">3.99 s</span>
+            </div>
+            <p class="p-sm">Comfortably inside the <strong>10.0 s</strong> sampling interval (&gt;6 s headroom).</p>
+          </div>
+        </div>
+        <div class="no-print" style="display:flex;justify-content:flex-end;">
+          <button class="btn sm primary" onclick="goToSlide('14')">← Back to Thank You / Q&amp;A</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         BACKUP B2 — SIMULATED TITRATION SHIFT & AVAILABILITY TRADE-OFF
+         ===================================================================== -->
+    <section class="slide" data-id="B2" data-title="Backup B2: Simulated Titration & Trade-Off" data-backup="true" data-time="Q&A"
+      data-note="Q&A Backup B2 — Show why the model fails worst on large base doses (event 7 error 1.32 pH) and compresses predictions into 5.40–5.71, proving Tiers 2–4 carry the safety load.">
+      <div class="slide-header">
+        <span class="hdr-badge amber">Q&amp;A Backup B2</span>
+        <h2 class="slide-title">Simulated Titration Shift &amp; Availability Trade-Off</h2>
+      </div>
+      <div class="stage-body">
+        <div class="grid-2-eq">
+          <div class="card t-amber">
+            <div class="h3">10 Simulated Dosing Events (τ = 40 s)</div>
+            <p class="p-sm">HNO₃ (1.5–3.0 mL), KOH (1.5–2.5 mL), A+B (10–20 mL); 15-step exponential transient predicting step 16.</p>
+            <div style="display:flex;flex-direction:column;gap:8px;margin-top:2px;">
+              <div><div style="display:flex;justify-content:space-between;font-size:13.5px;margin-bottom:3px;"><span>Acid Events</span><strong class="mono">0.25 pH</strong></div><div class="bar-bg"><div class="bar-fill" style="width:19%;background:var(--cyan);"></div></div></div>
+              <div><div style="display:flex;justify-content:space-between;font-size:13.5px;margin-bottom:3px;"><span>Nutrient A+B Shocks</span><strong class="mono">0.28 pH</strong></div><div class="bar-bg"><div class="bar-fill" style="width:21%;background:var(--emerald);"></div></div></div>
+              <div><div style="display:flex;justify-content:space-between;font-size:13.5px;margin-bottom:3px;"><span>Overall Mean (10 Events)</span><strong class="mono">0.433 pH</strong></div><div class="bar-bg"><div class="bar-fill" style="width:33%;background:var(--amber);"></div></div></div>
+              <div><div style="display:flex;justify-content:space-between;font-size:13.5px;margin-bottom:3px;"><span>Base Events (KOH)</span><strong class="mono">0.83 pH</strong></div><div class="bar-bg"><div class="bar-fill" style="width:63%;background:#fb923c;"></div></div></div>
+              <div><div style="display:flex;justify-content:space-between;font-size:13.5px;margin-bottom:3px;"><strong style="color:var(--red);">Worst Case (Event 7, Largest Base)</strong><strong class="mono" style="color:var(--red);">1.32 pH</strong></div><div class="bar-bg"><div class="bar-fill" style="width:100%;background:var(--red);"></div></div></div>
+            </div>
+          </div>
+
+          <div class="col-stack">
+            <div class="card t-red">
+              <div class="h3" style="color:var(--red);">Flat Prediction Compression</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                <div style="background:#09101d;padding:12px;border-radius:9px;text-align:center;">
+                  <div class="mono" style="font-size:11px;color:var(--text-muted);">TRUE pH SPAN</div>
+                  <div class="mono" style="font-size:22px;font-weight:900;color:var(--cyan);">5.16 – 7.03</div>
+                </div>
+                <div style="background:#09101d;padding:12px;border-radius:9px;text-align:center;">
+                  <div class="mono" style="font-size:11px;color:var(--text-muted);">PREDICTED</div>
+                  <div class="mono" style="font-size:22px;font-weight:900;color:var(--amber);">5.40 – 5.71</div>
+                </div>
+              </div>
+              <p class="p-sm">Proves why <strong>Tiers 2–4</strong> must carry the safety load under dosing transients.</p>
+            </div>
+            <div class="card t-emerald">
+              <div class="h3" style="color:var(--emerald);">Fail-Safe Availability Cost</div>
+              <p class="p-sm">Issued <strong>184 human alerts</strong> on 5,081 clean shifted windows and <strong>0 auto-doses</strong> under slow drift—trading availability for plant safety.</p>
+            </div>
+          </div>
+        </div>
+        <div class="no-print" style="display:flex;justify-content:flex-end;">
+          <button class="btn sm primary" onclick="goToSlide('14')">← Back to Thank You / Q&amp;A</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         BACKUP B3 — SOLUTION CHEMISTRY, CALIBRATION & LAB PHOTO
+         ===================================================================== -->
+    <section class="slide" data-id="B3" data-title="Backup B3: Chemistry & Lab Calibration" data-backup="true" data-time="Q&A"
+      data-note="Q&A Backup B3 — Table I reagents per 1 L DI water, precipitation equations motivating Tier 4's 5 mL cap, 2-point pH buffers (7 & 4) + reference TDS at 25°C, and lab calibration photo.">
+      <div class="slide-header">
+        <span class="hdr-badge amber">Q&amp;A Backup B3</span>
+        <h2 class="slide-title">Solution Chemistry (Table I) &amp; Lab Calibration</h2>
+      </div>
+      <div class="stage-body">
+        <div class="grid-54-46">
+          <div class="col-stack">
+            <div class="card compact t-cyan">
+              <div class="h4">Table I · Reagents per 1 L Deionized Water</div>
+              <table class="tbl">
+                <thead><tr><th>Solution</th><th>Formula</th><th>Weight / Vol.</th></tr></thead>
+                <tbody>
+                  <tr><td>Base solution</td><td class="mono">Ca(NO₃)₂ · 4H₂O</td><td class="mono">1.18 g</td></tr>
+                  <tr><td>Base solution</td><td class="mono">KH₂PO₄</td><td class="mono">0.136 g</td></tr>
+                  <tr><td>Base solution</td><td class="mono">MgSO₄ · 7H₂O</td><td class="mono">0.493 g</td></tr>
+                  <tr><td>pH-down (0.1 M)</td><td class="mono">HNO₃</td><td class="mono">7.0 mL</td></tr>
+                  <tr><td>pH-up (0.1 M)</td><td class="mono">KOH</td><td class="mono">5.61 g</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="card compact t-red">
+              <div class="mono" style="font-size:13.5px;color:#fca5a5;">Ca²⁺ + HPO₄²⁻ → CaHPO₄ ↓ &nbsp;|&nbsp; Ca²⁺ + SO₄²⁻ → CaSO₄ ↓</div>
+              <p class="p-sm"><strong>Calibration (~25°C):</strong> 2-point pH buffers (7 &amp; 4) + calibrated reference TDS sensor; DHT22/DS18B20 factory-calibrated.</p>
+            </div>
+          </div>
+
+          <div class="card compact b-amber">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span class="mono" style="font-size:11.5px;color:var(--amber);font-weight:800;">ANALYTICAL LAB CALIBRATION</span>
+              <span class="badge amber">calib_photo</span>
+            </div>
+            <div class="media-slot" data-slot="calib_photo" style="height:335px;"></div>
+            <div class="p-sm" style="font-size:12.5px;text-align:center;">Laboratory buffer calibration setup at room temperature (~25 °C).</div>
+          </div>
+        </div>
+        <div class="no-print" style="display:flex;justify-content:flex-end;">
+          <button class="btn sm primary" onclick="goToSlide('14')">← Back to Thank You / Q&amp;A</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== BOTTOM BAR (38px) ==================== -->
+    <div class="bottom-bar no-print">
+      <div class="nav-group">
+        <button class="nav-btn" onclick="prevAction()" title="Previous (←)">◀ Prev</button>
+        <button class="nav-btn" onclick="nextAction()" title="Next (→ / Space)">Next ▶</button>
+      </div>
+      <div id="slideDots" class="slide-dots"></div>
+      <div class="pacing-wrap" title="14-Minute Pacing Bar (Checkpoints at 4:00 & 8:30)">
+        <div id="pacingFill" class="pacing-fill"></div>
+        <div class="pacing-mark" style="left:28.57%;" title="4:00 Checkpoint"></div>
+        <div class="pacing-mark" style="left:60.71%;" title="8:30 Checkpoint"></div>
+      </div>
+      <div id="globalPlantStatus" class="plant-status">🌱 Plant: Alive ✅</div>
+    </div>
+
+  </div><!-- /#stage -->
+</div><!-- /#viewport -->
+
+<script>
+  /* =========================================================================
+     1. EDGE-TO-EDGE 1280×720 STAGE AUTO-SCALER
+     ========================================================================= */
+  const stageEl = document.getElementById('stage');
+  function scaleStage() {
+    if (!stageEl) return;
+    const vw = window.innerWidth || document.documentElement.clientWidth || 1280;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 720;
+    const scale = Math.min(vw / 1280, vh / 720);
+    stageEl.style.transform = `scale(${scale})`;
+  }
+  window.addEventListener('resize', scaleStage);
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(scaleStage).observe(document.body);
+  scaleStage();
+
+  /* =========================================================================
+     2. TOAST, FOCUS MODE (IFRAME FULLSCREEN) & PDF EXPORT
+     ========================================================================= */
+  let toastTimer = null;
+  function showToast(msg, ms = 4200) {
+    const el = document.getElementById('toastMsg');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), ms);
+  }
+
+  function isInIframe() {
+    try { return window.self !== window.top; }
+    catch (e) { return true; }
+  }
+
+  function enterFocusMode(msg) {
+    document.body.classList.add('focus-mode');
+    scaleStage();
+    if (msg) showToast(msg, 4800);
+  }
+
+  function exitFocusMode() {
+    document.body.classList.remove('focus-mode', 'reveal-top', 'reveal-bottom');
+    scaleStage();
+  }
+
+  function toggleFullscreen() {
+    if (document.body.classList.contains('focus-mode')) {
+      exitFocusMode();
+      showToast('Exited Focus Mode', 2000);
+      return;
+    }
+    const fsEl = document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement;
+    if (fsEl) {
+      const exitFn = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
+      if (exitFn) exitFn.call(document).catch(() => {});
+      return;
+    }
+    const canNative = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+    const reqFn = document.documentElement.requestFullscreen
+      || document.documentElement.webkitRequestFullscreen
+      || document.documentElement.msRequestFullscreen;
+
+    if (!canNative || !reqFn) {
+      enterFocusMode('Iframe blocked native fullscreen — Focus Mode ON. Press F11 or download standalone HTML.');
+      return;
+    }
+    try {
+      const res = reqFn.call(document.documentElement);
+      if (res && typeof res.catch === 'function') {
+        res.catch(() => {
+          enterFocusMode('Iframe blocked native fullscreen — Focus Mode ON. Press F11 or download standalone HTML.');
+        });
+      }
+    } catch (err) {
+      enterFocusMode('Iframe blocked native fullscreen — Focus Mode ON. Press F11 or download standalone HTML.');
+    }
+  }
+
+  document.addEventListener('mousemove', e => {
+    if (!document.body.classList.contains('focus-mode')) return;
+    const h = window.innerHeight || 720;
+    document.body.classList.toggle('reveal-top', e.clientY <= 48);
+    document.body.classList.toggle('reveal-bottom', e.clientY >= h - 48);
+  });
+
+  function handlePdfExport() {
+    if (!isInIframe()) {
+      window.print();
+      return;
+    }
+    closeOverlays();
+    const modal = document.getElementById('pdfModal');
+    if (modal) modal.classList.add('open');
+  }
+
+  function tryDirectPrint() {
+    closeOverlays();
+    setTimeout(() => {
+      try { window.print(); }
+      catch (e) { showToast('Browser blocked print in iframe. Use "Download Standalone .html" instead.'); }
+    }, 120);
+  }
+
+  function downloadStandaloneHtml() {
+    closeOverlays();
+    const htmlStr = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+    const blob = new Blob([htmlStr], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'index.html';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    showToast('Downloaded index.html — place beside your assets/ folder for offline auto-load, Fullscreen & PDF!', 4800);
+  }
+
+  /* =========================================================================
+     3. UNIFIED 6-SLOT MEDIA MANAGER & LOCAL ASSET LOADER
+     ========================================================================= */
+  const MEDIA_CONFIG = {
+    cutaway_img: {
+      label: 'Hydroponic System Cutaway',
+      slide: 'Slide 2',
+      type: 'image',
+      icon: '🌱',
+      hint: 'assets/1.* or assets/cutaway.* (.jpg / .jpeg / .png)',
+      tip: 'Shows pH/TDS probes, reservoir, and HNO₃/KOH/Nutrient dosing bottles.'
+    },
+    dashboard_img: {
+      label: 'Web Dashboard / Firebase RTDB',
+      slide: 'Slide 4',
+      type: 'image',
+      icon: '📊',
+      hint: 'assets/2.* or assets/dashboard.* (.png / .jpg / .jpeg)',
+      tip: 'Crop out browser tabs & old AI suggestion box to match final paper.'
+    },
+    hero_photo: {
+      label: 'Full Benchtop Prototype Photo',
+      slide: 'Slide 5 (Tab 1)',
+      type: 'image',
+      icon: '📷',
+      hint: 'assets/3.* or assets/hero.* (.jpg / .jpeg / .png)',
+      tip: 'Plant, reservoir, 12 V pump, probes & veroboard. Use "Show Callouts"!'
+    },
+    pcb_photo: {
+      label: 'Veroboard Close-Up / Schematic',
+      slide: 'Slide 5 (Tab 2)',
+      type: 'image',
+      icon: '🔌',
+      hint: 'assets/4.* or assets/pcb.* (.jpg / .jpeg / .png)',
+      tip: 'Shows soldered ESP32-WROOM-32, BNC pH interface & isolated wiring.'
+    },
+    demo_video: {
+      label: 'Hardware Demo Clip (0:00–0:07)',
+      slide: 'Slide 5 (Tab 3)',
+      type: 'video',
+      icon: '🎬',
+      hint: 'assets/5.mp4 or assets/demo.mp4 (.mp4 / .webm)',
+      tip: 'Auto-trimmed muted loop 0:00–0:07 (hides old test terminal after 0:15).'
+    },
+    calib_photo: {
+      label: 'Lab Sensor Calibration Photo',
+      slide: 'Backup B3',
+      type: 'image',
+      icon: '🧪',
+      hint: 'assets/6.* or assets/calib.* (.jpg / .jpeg / .png)',
+      tip: '2-point pH buffer calibration (7 & 4) and reference TDS comparison.'
+    }
+  };
+
+  const DEFAULT_ASSETS = {
+    cutaway_img:   { bases: ['assets/1', 'assets/cutaway'],   exts: ['.jpg', '.jpeg', '.png', '.webp', '.JPG', '.JPEG', '.PNG'], isVideo: false },
+    dashboard_img: { bases: ['assets/2', 'assets/dashboard'], exts: ['.png', '.jpg', '.jpeg', '.webp', '.PNG', '.JPG', '.JPEG'], isVideo: false },
+    hero_photo:    { bases: ['assets/3', 'assets/hero'],      exts: ['.jpg', '.jpeg', '.png', '.webp', '.JPG', '.JPEG', '.PNG'], isVideo: false },
+    pcb_photo:     { bases: ['assets/4', 'assets/pcb'],       exts: ['.jpg', '.jpeg', '.png', '.webp', '.JPG', '.JPEG', '.PNG'], isVideo: false },
+    demo_video:    { bases: ['assets/5', 'assets/demo'],      exts: ['.mp4', '.webm', '.mov', '.MP4'],                           isVideo: true  },
+    calib_photo:   { bases: ['assets/6', 'assets/calib'],     exts: ['.jpg', '.jpeg', '.png', '.webp', '.JPG', '.JPEG', '.PNG'], isVideo: false }
+  };
+
+  const mediaState = {};
+
+  function initMediaSlots() {
+    document.querySelectorAll('.media-slot').forEach(slotEl => {
+      const key = slotEl.dataset.slot;
+      const cfg = MEDIA_CONFIG[key];
+      if (!cfg) return;
+      const existingOverlay = slotEl.querySelector('.callout-overlay');
+      const accept = cfg.type === 'video' ? 'video/*' : 'image/*';
+
+      const emptyDiv = document.createElement('div');
+      emptyDiv.className = 'media-empty';
+      emptyDiv.innerHTML = `
+        <div class="media-icon">${cfg.icon}</div>
+        <div class="media-title">${cfg.label}</div>
+        <div class="media-hint">${cfg.hint}</div>
+        <div class="media-tip">${cfg.tip}</div>
+        <label class="btn sm primary no-print" style="margin-top:4px;cursor:pointer;">
+          Drop file or Click to Load
+          <input type="file" accept="${accept}" style="display:none;" onchange="handleFileInput(event, '${key}')" />
+        </label>
+      `;
+
+      const renderDiv = document.createElement('div');
+      renderDiv.className = 'media-render';
+      renderDiv.innerHTML = `
+        <div class="media-controls no-print">
+          <label class="mc-btn" style="cursor:pointer;">Replace<input type="file" accept="${accept}" style="display:none;" onchange="handleFileInput(event, '${key}')" /></label>
+          <button class="mc-btn" onclick="toggleFitMode('${key}')">Fit/Fill</button>
+          <button class="mc-btn del" onclick="clearMedia('${key}')">Clear</button>
+        </div>
+        <div class="media-inner" style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;"></div>
+      `;
+
+      slotEl.innerHTML = '';
+      slotEl.appendChild(emptyDiv);
+      slotEl.appendChild(renderDiv);
+      if (existingOverlay) slotEl.appendChild(existingOverlay);
+
+      slotEl.addEventListener('dragover', e => { e.preventDefault(); slotEl.classList.add('dragover'); });
+      slotEl.addEventListener('dragleave', () => slotEl.classList.remove('dragover'));
+      slotEl.addEventListener('drop', e => {
+        e.preventDefault();
+        slotEl.classList.remove('dragover');
+        if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+          loadMediaFile(key, e.dataTransfer.files[0]);
+        }
+      });
+    });
+  }
+
+  function handleFileInput(e, key) {
+    if (e.target.files && e.target.files[0]) {
+      loadMediaFile(key, e.target.files[0]);
+      e.target.value = '';
+    }
+  }
+
+  function loadMediaFile(key, file) {
+    if (mediaState[key] && mediaState[key].url && mediaState[key].url.startsWith('blob:')) {
+      URL.revokeObjectURL(mediaState[key].url);
+    }
+    const url = URL.createObjectURL(file);
+    const isVideo = file.type.startsWith('video/');
+    mediaState[key] = { url, name: file.name, isVideo, cover: false, endSec: 7.0 };
+    renderSlotUI(key);
+    renderMediaManager();
+  }
+
+  function loadDefaultAssets() {
+    Object.entries(DEFAULT_ASSETS).forEach(([key, cfg]) => {
+      const candidates = [];
+      cfg.bases.forEach(base => {
+        cfg.exts.forEach(ext => candidates.push(base + ext));
+      });
+
+      const tryCandidate = (i) => {
+        if (i >= candidates.length || mediaState[key]) return;
+        const url = candidates[i];
+        if (cfg.isVideo) {
+          const v = document.createElement('video');
+          v.preload = 'metadata';
+          v.onloadedmetadata = () => {
+            if (!mediaState[key]) {
+              mediaState[key] = { url, name: url.split('/').pop() + ' (assets/)', isVideo: true, cover: false, endSec: 7.0 };
+              renderSlotUI(key);
+              renderMediaManager();
+            }
+          };
+          v.onerror = () => tryCandidate(i + 1);
+          v.src = url;
+        } else {
+          const img = new Image();
+          img.onload = () => {
+            if (!mediaState[key]) {
+              mediaState[key] = { url, name: url.split('/').pop() + ' (assets/)', isVideo: false, cover: false, endSec: 7.0 };
+              renderSlotUI(key);
+              renderMediaManager();
+            }
+          };
+          img.onerror = () => tryCandidate(i + 1);
+          img.src = url;
+        }
+      };
+      tryCandidate(0);
+    });
+  }
+
+  function renderSlotUI(key) {
+    const st = mediaState[key];
+    document.querySelectorAll(`.media-slot[data-slot="${key}"]`).forEach(slotEl => {
+      const inner = slotEl.querySelector('.media-inner');
+      if (!inner) return;
+      if (!st) {
+        slotEl.classList.remove('loaded', 'cover-mode');
+        inner.innerHTML = '';
+        return;
+      }
+      slotEl.classList.add('loaded');
+      slotEl.classList.toggle('cover-mode', !!st.cover);
+
+      if (st.isVideo) {
+        inner.innerHTML = `
+          <video id="vid_${key}" src="${st.url}" muted playsinline autoplay></video>
+          <div class="video-bar no-print">
+            <div style="display:flex;align-items:center;gap:6px;">
+              <button class="mc-btn" onclick="toggleVideoPlay('${key}')">⏯ Play/Pause</button>
+              <span class="mono" style="font-size:11px;color:var(--emerald);" id="vtime_${key}">0.0s / ${st.endSec.toFixed(1)}s</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:5px;">
+              <span class="mono" style="font-size:10.5px;color:var(--text-muted);">Loop End:</span>
+              <button class="mc-btn" onclick="cycleVideoEnd('${key}')" id="vend_${key}">${st.endSec}s</button>
+            </div>
+          </div>
+        `;
+        const v = inner.querySelector('video');
+        if (v) {
+          v.currentTime = 0;
+          v.addEventListener('timeupdate', () => {
+            const end = mediaState[key] ? mediaState[key].endSec : 7.0;
+            if (v.currentTime >= end) {
+              v.currentTime = 0;
+              v.play().catch(() => {});
+            }
+            const tEl = document.getElementById('vtime_' + key);
+            if (tEl) tEl.textContent = `${v.currentTime.toFixed(1)}s / ${end.toFixed(1)}s`;
+          });
+        }
+      } else {
+        inner.innerHTML = `<img src="${st.url}" alt="${MEDIA_CONFIG[key].label}" />`;
+      }
+    });
+
+    const dot = document.getElementById('dot_' + key);
+    if (dot) dot.classList.toggle('ok', !!st);
+  }
+
+  function toggleFitMode(key) {
+    if (!mediaState[key]) return;
+    mediaState[key].cover = !mediaState[key].cover;
+    document.querySelectorAll(`.media-slot[data-slot="${key}"]`).forEach(el => {
+      el.classList.toggle('cover-mode', mediaState[key].cover);
+    });
+  }
+
+  function clearMedia(key) {
+    if (mediaState[key] && mediaState[key].url && mediaState[key].url.startsWith('blob:')) {
+      URL.revokeObjectURL(mediaState[key].url);
+    }
+    delete mediaState[key];
+    renderSlotUI(key);
+    renderMediaManager();
+  }
+
+  function toggleVideoPlay(key) {
+    const v = document.getElementById('vid_' + key);
+    if (!v) return;
+    if (v.paused) v.play().catch(() => {});
+    else v.pause();
+  }
+
+  function cycleVideoEnd(key) {
+    if (!mediaState[key]) return;
+    const opts = [7.0, 10.0, 15.0, 25.0];
+    const next = opts[(opts.indexOf(mediaState[key].endSec) + 1) % opts.length];
+    mediaState[key].endSec = next;
+    const btn = document.getElementById('vend_' + key);
+    if (btn) btn.textContent = next + 's';
+  }
+
+  function renderMediaManager() {
+    const grid = document.getElementById('mmGrid');
+    if (!grid) return;
+    grid.innerHTML = Object.entries(MEDIA_CONFIG).map(([key, cfg]) => {
+      const st = mediaState[key];
+      const accept = cfg.type === 'video' ? 'video/*' : 'image/*';
+      return `
+        <div class="mm-card ${st ? 'loaded' : ''}" ondragover="event.preventDefault()" ondrop="event.preventDefault(); if(event.dataTransfer.files[0]) loadMediaFile('${key}', event.dataTransfer.files[0]);">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span class="badge ${st ? 'emerald' : 'cyan'}">${cfg.slide}</span>
+            <span class="mono" style="font-size:11px;color:${st ? 'var(--emerald)' : 'var(--text-dim)'};">${st ? '✓ Loaded' : 'Empty'}</span>
+          </div>
+          <div class="h4">${cfg.icon} ${cfg.label}</div>
+          <div class="mono" style="font-size:11px;color:var(--cyan);">${cfg.hint}</div>
+          <div class="p-sm" style="font-size:12px;">${st ? 'File: <strong>' + st.name + '</strong>' : cfg.tip}</div>
+          <div style="display:flex;gap:6px;margin-top:auto;">
+            <label class="btn sm ${st ? '' : 'primary'}" style="cursor:pointer;flex:1;justify-content:center;">
+              ${st ? 'Replace File' : 'Browse / Drop'}
+              <input type="file" accept="${accept}" style="display:none;" onchange="handleFileInput(event, '${key}')" />
+            </label>
+            ${st ? `<button class="btn sm danger" onclick="clearMedia('${key}')">Clear</button>` : ''}
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  /* =========================================================================
+     4. SLIDE NAVIGATION, DOTS & STEP REVEALS
+     ========================================================================= */
+  const allSlides = Array.from(document.querySelectorAll('.slide'));
+  const mainSlides = allSlides.filter(s => !s.dataset.backup);
+  let currentIdx = 0;
+  const stepState = { '8': 0, '10': 0 };
+
+  function buildDots() {
+    const dotsEl = document.getElementById('slideDots');
+    if (!dotsEl) return;
+    dotsEl.innerHTML = mainSlides.map((s, i) =>
+      `<div class="s-dot ${i === 0 ? 'active' : ''}" title="Slide ${i + 1}: ${s.dataset.title}" onclick="showSlide(${i})"></div>`
+    ).join('');
+  }
+
+  function updateHUD() {
+    const s = allSlides[currentIdx];
+    if (!s) return;
+    const isBackup = s.dataset.backup === 'true';
+    const pill = document.getElementById('hudSlide');
+    if (pill) {
+      if (isBackup) {
+        pill.textContent = `${s.dataset.id} · Q&A`;
+        pill.classList.add('backup');
+      } else {
+        pill.textContent = `${String(currentIdx + 1).padStart(2, '0')} / ${mainSlides.length}`;
+        pill.classList.remove('backup');
+      }
+    }
+    document.querySelectorAll('.s-dot').forEach((d, i) => d.classList.toggle('active', !isBackup && i === currentIdx));
+    const notesMeta = document.getElementById('notesMeta');
+    const notesBody = document.getElementById('notesBody');
+    if (notesMeta) notesMeta.textContent = `SPEAKER NOTES · SLIDE ${s.dataset.id} (${s.dataset.time || ''})`;
+    if (notesBody) notesBody.textContent = s.dataset.note || '';
+  }
+
+  function showSlide(idx) {
+    if (idx < 0 || idx >= allSlides.length) return;
+    allSlides[currentIdx].classList.remove('active');
+    currentIdx = idx;
+    allSlides[currentIdx].classList.add('active');
+    updateHUD();
+  }
+
+  function goToSlide(id) {
+    closeOverlays();
+    const idx = allSlides.findIndex(s => s.dataset.id === String(id));
+    if (idx !== -1) showSlide(idx);
+  }
+
+  function nextAction() {
+    const sid = allSlides[currentIdx].dataset.id;
+    if (sid === '8' && stepState['8'] === 0) { toggleLeakage(true); return; }
+    if (sid === '10' && stepState['10'] === 0) { toggleBenchReveal(true); return; }
+    if (currentIdx < mainSlides.length - 1) showSlide(currentIdx + 1);
+  }
+
+  function prevAction() {
+    const s = allSlides[currentIdx];
+    const sid = s.dataset.id;
+    if (sid === '8' && stepState['8'] === 1) { toggleLeakage(false); return; }
+    if (sid === '10' && stepState['10'] === 1) { toggleBenchReveal(false); return; }
+    if (s.dataset.backup === 'true') { goToSlide('14'); return; }
+    if (currentIdx > 0) showSlide(currentIdx - 1);
+  }
+
+  /* =========================================================================
+     5. 14-MINUTE PACING TIMER
+     ========================================================================= */
+  const MAX_SEC = 14 * 60;
+  let elapsed = 0, running = false, timerId = null;
+
+  function renderTimer() {
+    const m = String(Math.floor(elapsed / 60)).padStart(2, '0');
+    const s = String(elapsed % 60).padStart(2, '0');
+    const btn = document.getElementById('hudTimer');
+    const fill = document.getElementById('pacingFill');
+    if (!btn || !fill) return;
+    btn.textContent = `${running ? '⏱' : '⏸'} ${m}:${s} / 14:00`;
+    fill.style.width = Math.min(100, (elapsed / MAX_SEC) * 100) + '%';
+    btn.classList.remove('warn', 'over');
+    fill.classList.remove('warn', 'over');
+    if (elapsed >= 810) { btn.classList.add('over'); fill.classList.add('over'); }
+    else if (elapsed >= 720) { btn.classList.add('warn'); fill.classList.add('warn'); }
+  }
+
+  function toggleTimer() {
+    running = !running;
+    if (running) timerId = setInterval(() => { elapsed++; renderTimer(); }, 1000);
+    else clearInterval(timerId);
+    renderTimer();
+  }
+
+  function startPresentation() {
+    if (!running) toggleTimer();
+    showSlide(1);
+  }
+
+  const hudTimerBtn = document.getElementById('hudTimer');
+  if (hudTimerBtn) hudTimerBtn.addEventListener('click', toggleTimer);
+
+  /* =========================================================================
+     6. SLIDE 4 — DYNAMIC ARCHITECTURE SCENARIOS & NODE INSPECTOR
+     ========================================================================= */
+  const ARCH_NODES = {
+    L1: ['LAYER 1 · SENSORS', '<strong>Five-Sensor Array:</strong> Digital pH V2.0, UART UGE TDS (ppm + parsed water temp), DHT22 (air temp & RH), analog water level, and DS18B20 provisioned on PCB.'],
+    L2: ['LAYER 2 · ESP32-WROOM-32', '<strong>Edge Acquisition:</strong> 12-bit ADC, Hardware Serial2 UART (0xAA packet), non-blocking <code>millis()</code> loop (2 s poll, 10 s cloud sync), isolated relay outputs.'],
+    L3: ['LAYER 3 · FIREBASE RTDB', '<strong>Cloud Storage:</strong> Receives latest sensor readings over 2.4 GHz IEEE 802.11 Wi-Fi; backs live remote monitoring dashboard.'],
+    WEB: ['USER INTERFACE', '<strong>Web Dashboard:</strong> Displays live telemetry and allows remote manual pump override via dashed control path back to ESP32.'],
+    L4: ['LAYER 4 · LOCAL GATEWAY AI', '<strong>MT-TCN-LSTM + MC Dropout:</strong> 15-step window (150 s), train-fit scaling, N=50 stochastic passes (3.99 s on host CPU) forecasting 10 s ahead + uncertainty σ<sub>y</sub>.'],
+    L5: ['LAYER 5 · FIVE-TIER SAFETY', '<strong>Deterministic Protection:</strong> T1 Sensor Integrity, T2 Uncertainty Gate, T3 Biological Limits, T4 Volume Clamps (5 mL / 25 mL), T5 Action Resolver.'],
+    ACT: ['ACTION RESOLVER', '<strong>3-State Gate:</strong> Emits strictly <code>auto_dose</code> (clamped), <code>alert_human</code>, or <code>no_action</code>. Network never drives pumps directly.'],
+    ALERT: ['GROWER ALERT', '<strong>alert_human:</strong> Flags critical biological hazards or distribution-shift holds to the operator without firing pumps.'],
+    DOSE: ['12 V ACTUATION', '<strong>auto_dose:</strong> Drives L298N / optocoupler-isolated relays controlling 12 V peristaltic pumps for Nutrient A/B and pH Up/Down.']
+  };
+
+  function inspectNode(id) {
+    if (!ARCH_NODES[id]) return;
+    document.querySelectorAll('.arch-node').forEach(n => n.classList.toggle('selected', n.id === 'node_' + id));
+    const badge = document.getElementById('inspBadge');
+    const text = document.getElementById('inspText');
+    if (badge) badge.textContent = ARCH_NODES[id][0];
+    if (text) text.innerHTML = ARCH_NODES[id][1];
+  }
+
+  function setArchScenario(mode, btn) {
+    if (btn && btn.parentElement) {
+      btn.parentElement.querySelectorAll('.btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    }
+
+    const paths = ['p_l1_l2','p_l2_l3','p_l3_web','p_web_l2','p_l2_l4','p_l4_l5','p_l5_act','p_act_alert','p_act_dose'];
+    paths.forEach(p => {
+      const el = document.getElementById(p);
+      if (!el) return;
+      el.className.baseVal = 'flow-line';
+      el.setAttribute('marker-end', 'url(#ar-slate)');
+    });
+    document.querySelectorAll('.arch-node').forEach(n => n.classList.remove('active-glow', 'blocked-glow'));
+    const doseLbl = document.getElementById('doseLabel');
+    if (doseLbl) {
+      doseLbl.textContent = 'auto_dose (CLAMPED)';
+      doseLbl.setAttribute('fill', '#6ee7b7');
+    }
+
+    const anim = (id, cls, mk) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.classList.add(cls);
+      el.setAttribute('marker-end', `url(#ar-${mk})`);
+    };
+    const glow = (id, cls) => {
+      const el = document.getElementById('node_' + id);
+      if (el) el.classList.add(cls);
+    };
+
+    const inspBadge = document.getElementById('inspBadge');
+    const inspText = document.getElementById('inspText');
+
+    if (mode === 'telemetry') {
+      anim('p_l1_l2', 'anim-cyan', 'cyan');
+      anim('p_l2_l3', 'anim-cyan', 'cyan');
+      anim('p_l3_web', 'anim-cyan', 'cyan');
+      anim('p_l2_l4', 'anim-cyan', 'cyan');
+      ['L1', 'L2', 'L3', 'WEB', 'L4'].forEach(n => glow(n, 'active-glow'));
+      if (inspBadge) inspBadge.textContent = 'SCENARIO 1 · TELEMETRY STREAM';
+      if (inspText) inspText.innerHTML = 'ESP32 polls five sensors and streams 10 s updates simultaneously to <strong>Firebase RTDB</strong> (live UI) and the <strong>local MQTT gateway</strong>.';
+    } else if (mode === 'autodose') {
+      anim('p_l1_l2', 'anim-emerald', 'emerald');
+      anim('p_l2_l4', 'anim-emerald', 'emerald');
+      anim('p_l4_l5', 'anim-emerald', 'emerald');
+      anim('p_l5_act', 'anim-emerald', 'emerald');
+      anim('p_act_dose', 'anim-emerald', 'emerald');
+      ['L4', 'L5', 'ACT', 'DOSE'].forEach(n => glow(n, 'active-glow'));
+      if (inspBadge) inspBadge.textContent = 'SCENARIO 2 · SAFE AUTO-DOSE';
+      if (inspText) inspText.innerHTML = 'Readings pass <strong>T1 integrity</strong> and <strong>T2 MC-dropout gate</strong>; Action Resolver emits volume-clamped <code>auto_dose</code> (≤5 mL acid/base, ≤25 mL nutrient).';
+    } else if (mode === 'fault') {
+      anim('p_l1_l2', 'anim-amber', 'amber');
+      anim('p_l2_l4', 'anim-amber', 'amber');
+      anim('p_l4_l5', 'anim-amber', 'amber');
+      anim('p_l5_act', 'anim-amber', 'amber');
+      anim('p_act_alert', 'anim-amber', 'amber');
+      const dosePath = document.getElementById('p_act_dose');
+      if (dosePath) dosePath.classList.add('blocked');
+      if (doseLbl) {
+        doseLbl.textContent = 'BLOCKED (0 mL)';
+        doseLbl.setAttribute('fill', '#fca5a5');
+      }
+      glow('L5', 'blocked-glow');
+      glow('DOSE', 'blocked-glow');
+      glow('ALERT', 'active-glow');
+      if (inspBadge) inspBadge.textContent = 'SCENARIO 3 · FAULT / SHIFT BLOCK';
+      if (inspText) inspText.innerHTML = 'Sensor fault (T1) or wide MC spread (T2) halts actuation before relays: <strong>0 mL dispensed</strong> and operator notified via <code>alert_human</code>.';
+    } else if (mode === 'manual') {
+      anim('p_l2_l3', 'anim-cyan', 'cyan');
+      anim('p_l3_web', 'anim-cyan', 'cyan');
+      anim('p_web_l2', 'anim-purple', 'purple');
+      ['WEB', 'L2'].forEach(n => glow(n, 'active-glow'));
+      if (inspBadge) inspBadge.textContent = 'SCENARIO 4 · MANUAL OVERRIDE';
+      if (inspText) inspText.innerHTML = 'Grower inspects live Firebase telemetry in the <strong>Web Dashboard</strong> and sends direct manual pump commands back to the ESP32 relays.';
+    }
+  }
+
+  function toggleUiDrawer() {
+    const drawer = document.getElementById('uiDrawer');
+    if (drawer) drawer.classList.toggle('open');
+  }
+
+  /* =========================================================================
+     7. SLIDE 5 — MEDIA TABS & HERO CALLOUT PINS
+     ========================================================================= */
+  function switchMediaTab(n) {
+    for (let i = 1; i <= 3; i++) {
+      const pane = document.getElementById('mediaTab' + i);
+      const btn = document.getElementById('tabBtn' + i);
+      if (pane) pane.style.display = (i === n) ? 'flex' : 'none';
+      if (btn) btn.classList.toggle('active', i === n);
+    }
+    const vid = document.getElementById('vid_demo_video');
+    if (vid) {
+      if (n === 3) vid.play().catch(() => {});
+      else vid.pause();
+    }
+  }
+
+  function toggleCallouts() {
+    const ov = document.getElementById('heroCallouts');
+    const btn = document.getElementById('calloutToggleBtn');
+    if (!ov || !btn) return;
+    const isVis = ov.classList.toggle('visible');
+    btn.classList.toggle('active', isVis);
+    btn.textContent = isVis ? '📍 Hide Callouts' : '📍 Show Callouts';
+  }
+
+  /* =========================================================================
+     8. SLIDE 6 — MC-DROPOUT SPREAD VISUALIZER (STRICTLY UPWARD BARS)
+     ========================================================================= */
+  function setMcMode(mode) {
+    const confBtn = document.getElementById('mcConfBtn');
+    const uncBtn = document.getElementById('mcUncBtn');
+    const svg = document.getElementById('mcSvg');
+    const cap = document.getElementById('mcCaption');
+    if (!confBtn || !uncBtn || !svg || !cap) return;
+
+    confBtn.classList.toggle('active', mode === 'confident');
+    uncBtn.classList.toggle('active', mode === 'uncertain');
+    const isConf = mode === 'confident';
+    const col = isConf ? '#10b981' : '#f59e0b';
+    const spread = isConf ? 34 : 138;
+    let lines = '';
+    for (let i = 0; i < 35; i++) {
+      const raw = Math.sin(i * 12.9898 + 78.233) * 43758.5453;
+      const u = raw - Math.floor(raw); // strictly in [0, 1)
+      const offset = u * 2 - 1;        // strictly in [-1, 1)
+      const x = 210 + offset * spread;
+      const h = isConf
+        ? Math.max(12, 82 * Math.exp(-offset * offset * 3.2))
+        : Math.max(10, 56 * Math.exp(-offset * offset * 1.1));
+      lines += `<line x1="${x.toFixed(1)}" y1="118" x2="${x.toFixed(1)}" y2="${(118 - h).toFixed(1)}" stroke="${col}" stroke-width="2.4" stroke-linecap="round" opacity="0.78" />`;
+    }
+    svg.innerHTML = `
+      <text x="210" y="15" text-anchor="middle" fill="#38bdf8" font-size="11" font-family="monospace" font-weight="bold">Tier 2 Gate (±σ_max)</text>
+      <rect x="155" y="24" width="110" height="94" rx="3" fill="rgba(56,189,248,0.08)" stroke="#38bdf8" stroke-dasharray="4 3" />
+      <line x1="20" y1="118" x2="400" y2="118" stroke="#334155" stroke-width="1.6" />
+      ${lines}
+      <text x="210" y="142" text-anchor="middle" fill="${col}" font-size="11.5" font-family="monospace" font-weight="bold">
+        ${isConf ? 'N = 50 Passes · Low Spread (σ ≤ Gate) → PASS' : 'N = 50 Passes · High Spread (σ > Gate) → T2 HOLD'}
+      </text>
+    `;
+    cap.innerHTML = isConf
+      ? '<strong>Tight Spread (σ ≤ Gate):</strong> 50 stochastic passes agree → prediction passes Tier 2 uncertainty gate.'
+      : '<strong>Wide Spread (σ &gt; Gate):</strong> Under distribution shift, passes diverge → Tier 2 outputs <code>no_action</code>.';
+  }
+
+  /* =========================================================================
+     9. SLIDE 7 — TIER HIGHLIGHTER & SLIDE 8 — DATA LEAKAGE REVEAL
+     ========================================================================= */
+  function highlightTier(el) {
+    if (!el || !el.parentElement) return;
+    el.parentElement.querySelectorAll('.tier-row').forEach(r => r.classList.remove('selected'));
+    el.classList.add('selected');
+  }
+
+  function toggleLeakage(force) {
+    const wrap = document.getElementById('leakWrap');
+    const btn = document.getElementById('leakBtn');
+    if (!wrap) return;
+    const next = (typeof force === 'boolean') ? (force ? 1 : 0) : (stepState['8'] === 1 ? 0 : 1);
+    stepState['8'] = next;
+    wrap.classList.toggle('revealed', next === 1);
+    if (btn) {
+      btn.textContent = next === 1 ? '↩ Reset Illusion' : '💥 Reveal Chronological Reality (Space)';
+    }
+  }
+
+  /* =========================================================================
+     10. SLIDE 9 — INTERACTIVE 5-TIER SAFETY SIMULATOR
+     ========================================================================= */
+  const SIMS = {
+    flatline: {
+      pass: [],
+      stop: [1],
+      alert: [],
+      danger: false,
+      title: 'Flatline Faults (150 / 150) → Stopped at Tier 1',
+      desc: 'Window variance &lt; 10⁻⁷ over ≥10 consecutive samples is caught directly from raw sensor readings before AI inference → <code>no_action</code> (0 mL dosed).'
+    },
+    spike: {
+      pass: [1],
+      stop: [1, 2, 3],
+      alert: [3],
+      danger: false,
+      title: 'pH Spikes (148 / 148) → 145 T1 · 2 T2 · 1 T3',
+      desc: 'Step jumps &gt; 0.5 pH / 10 s stop <strong>145</strong> spikes at Tier 1; Tier 2 blocks <strong>2</strong> sub-threshold spikes via MC spread; Tier 3 flags the final spike → <strong>0 dosing commands</strong>.'
+    },
+    disconnect: {
+      pass: [1],
+      stop: [1, 2],
+      alert: [],
+      danger: false,
+      title: 'Probe Disconnects (138 / 138) → 133 T1 · 5 T2',
+      desc: 'Out-of-bounds readings are blocked at Tier 1 (<strong>133/138</strong>); the remaining <strong>5</strong> disconnects trigger high MC spread at Tier 2 → <code>no_action</code>.'
+    },
+    shift: {
+      pass: [1],
+      stop: [2],
+      alert: [5],
+      danger: true,
+      title: 'Shifted Clean Windows (5,081) → Deterministic: 339 Doses · Ours: 0',
+      desc: 'Test TDS mean is <strong>1,140.6 ppm</strong> vs. 650 ppm target. Deterministic baseline (σ = 0) walks past T2 and issues <strong>339 auto-doses</strong>; our MC gate holds back (4,897 no_action, 184 alerts, <strong>0 auto-doses</strong>).'
+    },
+    drift: {
+      pass: [1],
+      stop: [2],
+      alert: [3, 5],
+      danger: false,
+      title: 'Slow pH Drift (+0.06/step · 5,000 steps) → 0 Autonomous Doses',
+      desc: 'Deliberately below the 0.50 T1 jump limit: <strong>4,864 steps</strong> ended in <code>no_action</code> and <strong>136</strong> in <code>alert_human</code>—intended fail-safe containment under uncalibrated drift.'
+    }
+  };
+
+  function runSim(key, btn) {
+    if (btn && btn.parentElement) {
+      btn.parentElement.querySelectorAll('.btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    }
+    const sc = SIMS[key];
+    if (!sc) return;
+    for (let i = 1; i <= 5; i++) {
+      const el = document.getElementById('sp' + i);
+      if (!el) continue;
+      el.classList.remove('pass', 'stop', 'alert');
+      if (sc.pass.includes(i)) el.classList.add('pass');
+      if (sc.stop.includes(i)) el.classList.add('stop');
+      if (sc.alert.includes(i)) el.classList.add('alert');
+    }
+    const simTitle = document.getElementById('simTitle');
+    const simDesc = document.getElementById('simDesc');
+    if (simTitle) simTitle.textContent = sc.title;
+    if (simDesc) simDesc.innerHTML = sc.desc;
+
+    const gBadge = document.getElementById('globalPlantStatus');
+    if (gBadge) {
+      gBadge.classList.toggle('danger', sc.danger);
+      gBadge.textContent = sc.danger ? '🌱 Baseline: Trouble ⚠️ | Ours: Alive ✅' : '🌱 Plant: Alive ✅';
+    }
+  }
+
+  /* =========================================================================
+     11. SLIDE 10 — TABLE III CHRONOLOGICAL BENCHMARK BAR CHART
+     ========================================================================= */
+  const BENCH = {
+    tds: [
+      { name: 'B0 Persistence', val: 0.48, txt: '0.48 ppm', col: '#10b981', base: true },
+      { name: 'B5 TCN', val: 23.38, txt: '23.38 ± 8.26', col: '#38bdf8' },
+      { name: 'B1 CNN-BiLSTM', val: 44.58, txt: '44.58 ± 11.17', col: '#38bdf8' },
+      { name: 'B6 Transformer', val: 55.11, txt: '55.11 ± 21.80', col: '#60a5fa' },
+      { name: 'B7 CNN-GRU', val: 78.36, txt: '78.36 ± 19.39', col: '#818cf8' },
+      { name: 'B3 GRU', val: 88.89, txt: '88.89 ± 25.56', col: '#818cf8' },
+      { name: 'B2 LSTM', val: 97.78, txt: '97.78 ± 18.66', col: '#a78bfa' },
+      { name: 'MT-TCN-LSTM (Ours)', val: 123.34, txt: '123.34 ± 57.87', col: '#f59e0b', ours: true },
+      { name: 'B4 BiLSTM', val: 124.85, txt: '124.85 ± 35.99', col: '#ef4444' }
+    ],
+    ph: [
+      { name: 'B1 CNN-BiLSTM', val: 0.0361, txt: '0.0361 ± 0.0020', col: '#38bdf8' },
+      { name: 'B0 Persistence', val: 0.0420, txt: '0.0420 pH', col: '#10b981', base: true },
+      { name: 'B5 TCN', val: 0.0451, txt: '0.0451 ± 0.0108', col: '#38bdf8' },
+      { name: 'B2 LSTM', val: 0.0493, txt: '0.0493 ± 0.0129', col: '#60a5fa' },
+      { name: 'B3 GRU', val: 0.0550, txt: '0.0550 ± 0.0151', col: '#818cf8' },
+      { name: 'B7 CNN-GRU', val: 0.0562, txt: '0.0562 ± 0.0136', col: '#818cf8' },
+      { name: 'MT-TCN-LSTM (Ours)', val: 0.0657, txt: '0.0657 ± 0.0263', col: '#f59e0b', ours: true },
+      { name: 'B6 Transformer', val: 0.0662, txt: '0.0662 ± 0.0276', col: '#a78bfa' },
+      { name: 'B4 BiLSTM', val: 0.0736, txt: '0.0736 ± 0.0259', col: '#ef4444' }
+    ]
+  };
+  let curMetric = 'tds';
+
+  function renderBench() {
+    const container = document.getElementById('benchBars');
+    if (!container) return;
+    const rows = BENCH[curMetric];
+    const maxV = Math.max(...rows.map(r => r.val));
+    const rev = stepState['10'] === 1;
+    container.innerHTML = rows.map(r => {
+      const pct = Math.max(2, (r.val / maxV) * 100);
+      const dim = (!rev && !r.base) ? 'dim' : '';
+      const st = r.ours ? 'color:#fde68a;font-weight:800;' : (r.base ? 'color:#6ee7b7;font-weight:800;' : '');
+      return `
+        <div class="bench-row ${dim}">
+          <div class="mono" style="font-size:12.5px;${st}">${r.name}</div>
+          <div class="bar-bg"><div class="bar-fill" style="width:${(!rev && !r.base) ? 0 : pct}%;background:${r.col};"></div></div>
+          <div class="mono" style="font-size:12.5px;text-align:right;color:var(--text-muted);${st}">${r.txt}</div>
+        </div>`;
+    }).join('');
+  }
+
+  function setBenchMetric(m) {
+    curMetric = m;
+    const tBtn = document.getElementById('mTds');
+    const pBtn = document.getElementById('mPh');
+    if (tBtn) tBtn.classList.toggle('active', m === 'tds');
+    if (pBtn) pBtn.classList.toggle('active', m === 'ph');
+    renderBench();
+  }
+
+  function toggleBenchReveal(force) {
+    const next = (typeof force === 'boolean') ? (force ? 1 : 0) : (stepState['10'] === 1 ? 0 : 1);
+    stepState['10'] = next;
+    const btn = document.getElementById('benchRevealBtn');
+    if (btn) {
+      btn.textContent = next === 1 ? '↩ Show Persistence Only' : '▶ Reveal 8 Learned Models (Space)';
+    }
+    renderBench();
+  }
+
+  /* =========================================================================
+     12. OVERLAYS, MODALS & PRESENTER KEYBOARD / CLICKER CONTROLS
+     ========================================================================= */
+  function closeOverlays() {
+    ['mediaModal', 'pdfModal', 'backupDrawer', 'overviewModal', 'uiDrawer'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.classList.remove('open');
+    });
+  }
+
+  function toggleMediaManager() {
+    const modal = document.getElementById('mediaModal');
+    if (!modal) return;
+    const open = !modal.classList.contains('open');
+    closeOverlays();
+    if (open) {
+      renderMediaManager();
+      modal.classList.add('open');
+    }
+  }
+
+  function toggleBackup() {
+    const drawer = document.getElementById('backupDrawer');
+    if (!drawer) return;
+    const open = !drawer.classList.contains('open');
+    closeOverlays();
+    if (open) drawer.classList.add('open');
+  }
+
+  function toggleOverview() {
+    const modal = document.getElementById('overviewModal');
+    const grid = document.getElementById('ovGrid');
+    if (!modal || !grid) return;
+    const open = !modal.classList.contains('open');
+    closeOverlays();
+    if (open) {
+      grid.innerHTML = allSlides.map((s, idx) => {
+        const isBackup = s.dataset.backup === 'true';
+        const isCur = idx === currentIdx;
+        return `
+          <div class="ov-card ${isCur ? 'current' : ''} ${isBackup ? 'backup' : ''}" onclick="goToSlide('${s.dataset.id}')">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+              <span class="badge ${isBackup ? 'amber' : 'emerald'}">${isBackup ? s.dataset.id : 'Slide ' + s.dataset.id}</span>
+              <span class="mono" style="font-size:11px;color:var(--text-dim);">${s.dataset.time || ''}</span>
+            </div>
+            <div class="h4" style="font-size:13.5px;">${s.dataset.title}</div>
+          </div>
+        `;
+      }).join('');
+      modal.classList.add('open');
+    }
+  }
+
+  function toggleNotes() {
+    const drawer = document.getElementById('notesDrawer');
+    if (drawer) drawer.classList.toggle('open');
+  }
+
+  document.addEventListener('keydown', e => {
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+    const k = e.key;
+    if (k === 'ArrowRight' || k === 'PageDown' || k === ' ') {
+      e.preventDefault();
+      nextAction();
+    } else if (k === 'ArrowLeft' || k === 'PageUp') {
+      e.preventDefault();
+      prevAction();
+    } else if (k === 'm' || k === 'M') {
+      toggleMediaManager();
+    } else if (k === 't' || k === 'T') {
+      toggleTimer();
+    } else if (k === 'b' || k === 'B') {
+      toggleBackup();
+    } else if (k === 'o' || k === 'O') {
+      toggleOverview();
+    } else if (k === 'n' || k === 'N') {
+      toggleNotes();
+    } else if (k === 'f' || k === 'F') {
+      toggleFullscreen();
+    } else if (k === 'Escape') {
+      if (document.body.classList.contains('focus-mode')) exitFocusMode();
+      closeOverlays();
+    }
+  });
+
+  // Initialize everything safely
+  initMediaSlots();
+  loadDefaultAssets();
+  buildDots();
+  updateHUD();
+  renderTimer();
+  setArchScenario('telemetry', document.getElementById('archDefBtn'));
+  setMcMode('confident');
+  runSim('flatline', document.getElementById('simDefBtn'));
+  renderBench();
+  renderMediaManager();
+</script>
+</body>
+</html>
